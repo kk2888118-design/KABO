@@ -1,0 +1,799 @@
+@import "tailwindcss";
+
+:root {
+  --app-bg: #0b131d;
+  --app-card: #131c29;
+  --app-card-alt: #0f172a;
+  --app-border: #1e293b;
+  --app-text: #f1f5f9;
+  --app-muted: #94a3b8;
+  --app-input-bg: #0f172a;
+  --app-accent: #00b4d8;
+  --app-accent-text: #ffffff;
+}
+
+/* Smooth theme transitions across the whole app */
+body {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Automatic Light Mode adaptation for existing Tailwind dark utility classes */
+html[data-theme-mode="light"] body {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+
+html[data-theme-mode="light"] .bg-slate-900,
+html[data-theme-mode="light"] .bg-slate-900\/90,
+html[data-theme-mode="light"] .bg-slate-900\/80,
+html[data-theme-mode="light"] .bg-slate-900\/50 {
+  background-color: var(--app-card) !important;
+}
+
+html[data-theme-mode="light"] .bg-slate-950,
+html[data-theme-mode="light"] .bg-slate-950\/80,
+html[data-theme-mode="light"] .bg-slate-950\/70,
+html[data-theme-mode="light"] .bg-slate-950\/60,
+html[data-theme-mode="light"] .bg-slate-950\/50,
+html[data-theme-mode="light"] .bg-slate-950\/40 {
+  background-color: var(--app-card-alt) !important;
+}
+
+html[data-theme-mode="light"] .bg-slate-800,
+html[data-theme-mode="light"] .bg-slate-800\/90,
+html[data-theme-mode="light"] .bg-slate-800\/80,
+html[data-theme-mode="light"] .bg-slate-800\/70,
+html[data-theme-mode="light"] .bg-slate-800\/60,
+html[data-theme-mode="light"] .bg-slate-800\/40,
+html[data-theme-mode="light"] .bg-slate-700,
+html[data-theme-mode="light"] .bg-slate-750 {
+  background-color: var(--app-input-bg) !important;
+}
+
+html[data-theme-mode="light"] .border-slate-800,
+html[data-theme-mode="light"] .border-slate-700,
+html[data-theme-mode="light"] .border-slate-700\/60,
+html[data-theme-mode="light"] .border-slate-600,
+html[data-theme-mode="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--app-border) !important;
+}
+
+html[data-theme-mode="light"] .text-white,
+html[data-theme-mode="light"] .text-slate-100,
+html[data-theme-mode="light"] .text-slate-200 {
+  color: var(--app-text) !important;
+}
+
+html[data-theme-mode="light"] .text-slate-300,
+html[data-theme-mode="light"] .text-slate-400,
+html[data-theme-mode="light"] .text-slate-500 {
+  color: var(--app-muted) !important;
+}
+
+/* Keep white text inside solid accent/status buttons */
+html[data-theme-mode="light"] .btn-accent,
+html[data-theme-mode="light"] .bg-emerald-600,
+html[data-theme-mode="light"] .bg-emerald-600\/80,
+html[data-theme-mode="light"] .bg-rose-600,
+html[data-theme-mode="light"] .bg-red-600,
+html[data-theme-mode="light"] .bg-cyan-600,
+html[data-theme-mode="light"] .bg-blue-600,
+html[data-theme-mode="light"] .bg-indigo-600,
+html[data-theme-mode="light"] .bg-amber-600,
+html[data-theme-mode="light"] [data-keep-white="true"] {
+  color: #ffffff !important;
+}
+
+html[data-theme-mode="light"] .btn-accent *,
+html[data-theme-mode="light"] [data-keep-white="true"] * {
+  color: #ffffff !important;
+}
+
+/* Light mode readability for tinted dark-surface alert/badge boxes */
+html[data-theme-mode="light"] .bg-cyan-950\/60,
+html[data-theme-mode="light"] .bg-cyan-950\/80,
+html[data-theme-mode="light"] .bg-cyan-950\/90,
+html[data-theme-mode="light"] .bg-blue-950\/60 {
+  background-color: var(--app-card-alt) !important;
+}
+
+html[data-theme-mode="light"] .bg-emerald-950\/40,
+html[data-theme-mode="light"] .bg-emerald-950\/70,
+html[data-theme-mode="light"] .bg-emerald-950\/95 {
+  background-color: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #065f46 !important;
+}
+
+html[data-theme-mode="light"] .bg-amber-950\/40 {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #78350f !important;
+}
+
+html[data-theme-mode="light"] .bg-red-950\/40,
+html[data-theme-mode="light"] .bg-red-950\/60,
+html[data-theme-mode="light"] .bg-rose-950\/40,
+html[data-theme-mode="light"] .bg-rose-950\/70,
+html[data-theme-mode="light"] .bg-rose-950\/95 {
+  background-color: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+  color: #7f1d1d !important;
+}
+
+html[data-theme-mode="light"] .text-cyan-200,
+html[data-theme-mode="light"] .text-cyan-300,
+html[data-theme-mode="light"] .text-cyan-400 {
+  color: var(--app-accent) !important;
+}
+
+html[data-theme-mode="light"] .text-amber-100,
+html[data-theme-mode="light"] .text-amber-200,
+html[data-theme-mode="light"] .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html[data-theme-mode="light"] .text-emerald-200,
+html[data-theme-mode="light"] .text-emerald-300,
+html[data-theme-mode="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html[data-theme-mode="light"] .text-red-200,
+html[data-theme-mode="light"] .text-red-300,
+html[data-theme-mode="light"] .text-rose-200,
+html[data-theme-mode="light"] .text-rose-300 {
+  color: #b91c1c !important;
+}
+
+html[data-theme-mode="light"] .text-indigo-300 {
+  color: #4338ca !important;
+}
+
+html[data-theme-mode="light"] .hover\:bg-slate-800:hover,
+html[data-theme-mode="light"] .hover\:bg-slate-800\/80:hover,
+html[data-theme-mode="light"] .hover\:bg-slate-800\/70:hover,
+html[data-theme-mode="light"] .hover\:bg-slate-800\/40:hover,
+html[data-theme-mode="light"] .hover\:bg-slate-700:hover {
+  background-color: var(--app-border) !important;
+}
+
+html[data-theme-mode="light"] input,
+html[data-theme-mode="light"] select,
+html[data-theme-mode="light"] textarea {
+  color: var(--app-text);
+  background-color: var(--app-input-bg);
+  border-color: var(--app-border);
+}
+
+html[data-theme-mode="light"] option {
+  background-color: var(--app-card);
+  color: var(--app-text);
+}
+
+html[data-theme-mode="light"] ::placeholder {
+  color: var(--app-muted);
+  opacity: 0.8;
+}
+
+/* Fix hardcoded gradient headers in other views during Light Mode */
+html[data-theme-mode="light"] .from-slate-900 {
+  --tw-gradient-from: var(--app-card) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: var(--app-card-alt) var(--tw-gradient-to-position) !important;
+}
+
+html[data-theme-mode="light"] .via-slate-800,
+html[data-theme-mode="light"] .via-slate-850 {
+  --tw-gradient-via: var(--app-card-alt) var(--tw-gradient-via-position) !important;
+}
+
+html[data-theme-mode="light"] .to-cyan-950,
+html[data-theme-mode="light"] .to-slate-900 {
+  --tw-gradient-to: var(--app-card-alt) var(--tw-gradient-to-position) !important;
+}
+
+/* =====================================================================
+   20 GLOBAL UI DISPLAY STYLES ENGINE (data-ui-style on <html>)
+   Transforms main backdrop, navbar, sidebar, cards, buttons, and inputs
+   seamlessly in BOTH Dark & Light modes using CSS custom properties.
+   ===================================================================== */
+
+:root {
+  --ui-radius-card: 1rem;
+  --ui-radius-subcard: 0.75rem;
+  --ui-radius-btn: 0.75rem;
+  --ui-radius-input: 0.75rem;
+  --ui-border-width: 1px;
+  --ui-border-style: solid;
+  --ui-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  --ui-card-backdrop: none;
+  --ui-card-hover-y: 0px;
+  --ui-main-bg-image: none;
+  --ui-main-bg-size: auto;
+  --ui-card-accent-top: none;
+  --ui-btn-shadow: none;
+  --ui-font-scale: 1;
+  --ui-letter-spacing: normal;
+  --ui-header-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+/* Apply tokens globally */
+html[data-ui-style] main {
+  background-image: var(--ui-main-bg-image);
+  background-size: var(--ui-main-bg-size);
+  letter-spacing: var(--ui-letter-spacing);
+  font-size: calc(1rem * var(--ui-font-scale));
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+html[data-ui-style] header {
+  box-shadow: var(--ui-header-shadow) !important;
+  backdrop-filter: var(--ui-card-backdrop);
+  border-bottom-width: var(--ui-border-width) !important;
+  border-bottom-style: var(--ui-border-style) !important;
+}
+
+html[data-ui-style] aside {
+  backdrop-filter: var(--ui-card-backdrop);
+  border-left-width: var(--ui-border-width) !important;
+  border-left-style: var(--ui-border-style) !important;
+}
+html[dir="ltr"][data-ui-style] aside {
+  border-left-width: 0 !important;
+  border-right-width: var(--ui-border-width) !important;
+  border-right-style: var(--ui-border-style) !important;
+}
+
+html[data-ui-style] main .rounded-2xl.border,
+html[data-ui-style] main .rounded-3xl.border {
+  border-radius: var(--ui-radius-card) !important;
+  border-width: var(--ui-border-width) !important;
+  border-style: var(--ui-border-style) !important;
+  box-shadow: var(--ui-card-shadow) !important;
+  backdrop-filter: var(--ui-card-backdrop);
+  transition: border-radius 0.22s ease, box-shadow 0.22s ease, transform 0.2s ease, border-color 0.22s ease, background-color 0.25s ease;
+}
+
+html[data-ui-style] main .rounded-xl.border:not(button):not(input):not(select):not(textarea):not(span) {
+  border-radius: var(--ui-radius-subcard) !important;
+  border-width: var(--ui-border-width) !important;
+  border-style: var(--ui-border-style) !important;
+}
+
+html[data-ui-style] main button.rounded-xl,
+html[data-ui-style] main button.rounded-lg,
+html[data-ui-style] main button.btn-accent,
+html[data-ui-style] header button.rounded-xl,
+html[data-ui-style] header button.rounded-lg,
+html[data-ui-style] aside button.rounded-xl,
+html[data-ui-style] aside button.rounded-lg {
+  border-radius: var(--ui-radius-btn) !important;
+}
+
+html[data-ui-style] main button.btn-accent,
+html[data-ui-style] header button.btn-accent {
+  box-shadow: var(--ui-btn-shadow) !important;
+}
+
+html[data-ui-style] main input:not([type="checkbox"]):not([type="radio"]),
+html[data-ui-style] main select,
+html[data-ui-style] main textarea {
+  border-radius: var(--ui-radius-input) !important;
+  border-width: var(--ui-border-width) !important;
+  border-style: var(--ui-border-style) !important;
+}
+
+/* 1. Compact Standard */
+html[data-ui-style="compact"] {
+  --ui-radius-card: 0.75rem;
+  --ui-radius-subcard: 0.5rem;
+  --ui-radius-btn: 0.5rem;
+  --ui-radius-input: 0.5rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  --ui-font-scale: 0.96;
+}
+
+/* 2. Modern Sleek */
+html[data-ui-style="modern"] {
+  --ui-radius-card: 1.4rem;
+  --ui-radius-subcard: 1rem;
+  --ui-radius-btn: 0.95rem;
+  --ui-radius-input: 0.9rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.24), 0 0 0 1px color-mix(in srgb, var(--app-accent) 16%, transparent);
+  --ui-btn-shadow: 0 8px 18px -4px color-mix(in srgb, var(--app-accent) 45%, transparent);
+  --ui-main-bg-image: radial-gradient(circle at 85% 10%, color-mix(in srgb, var(--app-accent) 10%, transparent), transparent 42%);
+}
+
+/* 3. Industrial Plant Grid */
+html[data-ui-style="industrial"] {
+  --ui-radius-card: 2px;
+  --ui-radius-subcard: 2px;
+  --ui-radius-btn: 2px;
+  --ui-radius-input: 2px;
+  --ui-border-width: 2px;
+  --ui-card-shadow: inset 0 4px 0 var(--app-accent), 0 4px 0 rgba(0, 0, 0, 0.22);
+  --ui-main-bg-image:
+    linear-gradient(color-mix(in srgb, var(--app-border) 28%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--app-border) 28%, transparent) 1px, transparent 1px);
+  --ui-main-bg-size: 28px 28px;
+}
+
+/* 4. Floating 3D Cards */
+html[data-ui-style="cards"] {
+  --ui-radius-card: 1.1rem;
+  --ui-radius-subcard: 0.85rem;
+  --ui-radius-btn: 0.85rem;
+  --ui-radius-input: 0.75rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 6px 0 color-mix(in srgb, var(--app-accent) 30%, var(--app-border)), 0 16px 26px -6px rgba(0, 0, 0, 0.28);
+  --ui-btn-shadow: 0 4px 0 rgba(0, 0, 0, 0.28);
+}
+html[data-ui-style="cards"] main .rounded-2xl.border:hover {
+  transform: translateY(-2px);
+}
+
+/* 5. Minimalist Flat */
+html[data-ui-style="minimal"] {
+  --ui-radius-card: 0.5rem;
+  --ui-radius-subcard: 0.375rem;
+  --ui-radius-btn: 0.375rem;
+  --ui-radius-input: 0.375rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: none;
+  --ui-header-shadow: none;
+  --ui-btn-shadow: none;
+}
+
+/* 6. Glassmorphism */
+html[data-ui-style="glass"] {
+  --ui-radius-card: 1.35rem;
+  --ui-radius-subcard: 1rem;
+  --ui-radius-btn: 0.9rem;
+  --ui-radius-input: 0.85rem;
+  --ui-border-width: 1px;
+  --ui-card-backdrop: blur(14px) saturate(135%);
+  --ui-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ui-main-bg-image:
+    radial-gradient(circle at 15% 20%, color-mix(in srgb, var(--app-accent) 26%, transparent), transparent 40%),
+    radial-gradient(circle at 85% 75%, color-mix(in srgb, var(--app-accent) 20%, transparent), transparent 44%),
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--app-text) 6%, transparent), transparent 50%);
+}
+html[data-ui-style="glass"] main .rounded-2xl.border,
+html[data-ui-style="glass"] header,
+html[data-ui-style="glass"] aside {
+  background-color: color-mix(in srgb, var(--app-card) 72%, transparent) !important;
+  border-color: color-mix(in srgb, var(--app-accent) 32%, var(--app-border)) !important;
+}
+
+/* 7. High Density Grid */
+html[data-ui-style="grid"] {
+  --ui-radius-card: 0.35rem;
+  --ui-radius-subcard: 0.25rem;
+  --ui-radius-btn: 0.25rem;
+  --ui-radius-input: 0.25rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  --ui-font-scale: 0.91;
+  --ui-main-bg-image: radial-gradient(color-mix(in srgb, var(--app-accent) 24%, transparent) 1px, transparent 1px);
+  --ui-main-bg-size: 16px 16px;
+}
+
+/* 8. Soft Pill Rounded */
+html[data-ui-style="soft"] {
+  --ui-radius-card: 1.9rem;
+  --ui-radius-subcard: 1.25rem;
+  --ui-radius-btn: 9999px;
+  --ui-radius-input: 9999px;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.22);
+  --ui-btn-shadow: 0 6px 16px -4px color-mix(in srgb, var(--app-accent) 40%, transparent);
+}
+
+/* 9. Operational Neon */
+html[data-ui-style="neon"] {
+  --ui-radius-card: 0.85rem;
+  --ui-radius-subcard: 0.65rem;
+  --ui-radius-btn: 0.65rem;
+  --ui-radius-input: 0.6rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 0 0 1px color-mix(in srgb, var(--app-accent) 48%, transparent), 0 0 18px -4px color-mix(in srgb, var(--app-accent) 42%, transparent);
+  --ui-btn-shadow: 0 0 16px color-mix(in srgb, var(--app-accent) 60%, transparent);
+  --ui-header-shadow: 0 2px 18px color-mix(in srgb, var(--app-accent) 30%, transparent);
+}
+html[data-ui-style="neon"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 62%, var(--app-border)) !important;
+}
+
+/* 10. Executive Boardroom */
+html[data-ui-style="executive"] {
+  --ui-radius-card: 0.85rem;
+  --ui-radius-subcard: 0.65rem;
+  --ui-radius-btn: 0.5rem;
+  --ui-radius-input: 0.5rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset 0 3px 0 var(--app-accent), 0 18px 34px -14px rgba(0, 0, 0, 0.36);
+  --ui-header-shadow: 0 2px 0 var(--app-accent), 0 8px 20px rgba(0, 0, 0, 0.22);
+  --ui-letter-spacing: 0.01em;
+}
+
+/* 11. Neo-Brutalist */
+html[data-ui-style="brutalist"] {
+  --ui-radius-card: 0.15rem;
+  --ui-radius-subcard: 0.15rem;
+  --ui-radius-btn: 0.15rem;
+  --ui-radius-input: 0.15rem;
+  --ui-border-width: 2px;
+  --ui-card-shadow: 5px 5px 0 var(--app-accent);
+  --ui-btn-shadow: 3px 3px 0 var(--app-text);
+  --ui-header-shadow: 0 3px 0 var(--app-text);
+}
+html[data-ui-style="brutalist"] main .rounded-2xl.border,
+html[data-ui-style="brutalist"] header,
+html[data-ui-style="brutalist"] aside {
+  border-color: var(--app-text) !important;
+}
+
+/* 12. Soft Neumorphic */
+html[data-ui-style="neumorphic"] {
+  --ui-radius-card: 1.5rem;
+  --ui-radius-subcard: 1rem;
+  --ui-radius-btn: 0.9rem;
+  --ui-radius-input: 0.85rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow:
+    8px 8px 18px rgba(0, 0, 0, 0.28),
+    -5px -5px 14px color-mix(in srgb, var(--app-text) 7%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--app-text) 8%, transparent);
+  --ui-btn-shadow: 4px 4px 10px rgba(0, 0, 0, 0.26), -3px -3px 8px color-mix(in srgb, var(--app-text) 8%, transparent);
+}
+html[data-theme-mode="light"][data-ui-style="neumorphic"] {
+  --ui-card-shadow:
+    8px 8px 18px rgba(15, 23, 42, 0.10),
+    -6px -6px 14px rgba(255, 255, 255, 0.92);
+}
+
+/* 13. CAD Blueprint */
+html[data-ui-style="blueprint"] {
+  --ui-radius-card: 0.25rem;
+  --ui-radius-subcard: 0.2rem;
+  --ui-radius-btn: 0.2rem;
+  --ui-radius-input: 0.2rem;
+  --ui-border-width: 1px;
+  --ui-border-style: dashed;
+  --ui-card-shadow: none;
+  --ui-main-bg-image:
+    linear-gradient(color-mix(in srgb, var(--app-accent) 14%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 14%, transparent) 1px, transparent 1px);
+  --ui-main-bg-size: 22px 22px;
+}
+html[data-ui-style="blueprint"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 60%, var(--app-border)) !important;
+}
+
+/* 14. Cyber HUD */
+html[data-ui-style="cyber"] {
+  --ui-radius-card: 0.25rem 1.4rem 0.25rem 1.4rem;
+  --ui-radius-subcard: 0.2rem 0.85rem 0.2rem 0.85rem;
+  --ui-radius-btn: 0.15rem 0.7rem 0.15rem 0.7rem;
+  --ui-radius-input: 0.2rem 0.65rem 0.2rem 0.65rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset -4px 0 0 var(--app-accent), 0 0 18px -6px color-mix(in srgb, var(--app-accent) 45%, transparent);
+  --ui-btn-shadow: 0 0 14px color-mix(in srgb, var(--app-accent) 50%, transparent);
+  --ui-main-bg-image:
+    repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 20px,
+      color-mix(in srgb, var(--app-accent) 5%, transparent) 20px,
+      color-mix(in srgb, var(--app-accent) 5%, transparent) 21px
+    );
+}
+
+/* 15. Console Terminal */
+html[data-ui-style="terminal"] {
+  --ui-radius-card: 0px;
+  --ui-radius-subcard: 0px;
+  --ui-radius-btn: 0px;
+  --ui-radius-input: 0px;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 22%, transparent);
+  --ui-font-scale: 0.94;
+  --ui-letter-spacing: 0.02em;
+  --ui-main-bg-image: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 3px,
+    color-mix(in srgb, var(--app-accent) 4%, transparent) 3px,
+    color-mix(in srgb, var(--app-accent) 4%, transparent) 4px
+  );
+}
+html[data-ui-style="terminal"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 55%, var(--app-border)) !important;
+}
+
+/* 16. Aurora Ambient */
+html[data-ui-style="aurora"] {
+  --ui-radius-card: 1.5rem;
+  --ui-radius-subcard: 1rem;
+  --ui-radius-btn: 9999px;
+  --ui-radius-input: 1rem;
+  --ui-border-width: 1px;
+  --ui-card-backdrop: blur(12px);
+  --ui-card-shadow: 0 12px 32px -8px color-mix(in srgb, var(--app-accent) 28%, transparent);
+  --ui-main-bg-image:
+    radial-gradient(ellipse at 10% 15%, color-mix(in srgb, var(--app-accent) 30%, transparent), transparent 45%),
+    radial-gradient(ellipse at 90% 25%, rgba(139, 92, 246, 0.22), transparent 42%),
+    radial-gradient(ellipse at 50% 90%, rgba(16, 185, 129, 0.18), transparent 45%);
+}
+html[data-ui-style="aurora"] main .rounded-2xl.border {
+  background-color: color-mix(in srgb, var(--app-card) 82%, transparent) !important;
+}
+
+/* 17. Editorial Wide */
+html[data-ui-style="magazine"] {
+  --ui-radius-card: 0px;
+  --ui-radius-subcard: 0px;
+  --ui-radius-btn: 0.2rem;
+  --ui-radius-input: 0px;
+  --ui-border-width: 0px;
+  --ui-card-shadow: inset 0 -2px 0 var(--app-accent), 0 1px 0 var(--app-border);
+  --ui-header-shadow: 0 2px 0 var(--app-text);
+  --ui-font-scale: 1.02;
+}
+html[data-ui-style="magazine"] main input:not([type="checkbox"]):not([type="radio"]),
+html[data-ui-style="magazine"] main select,
+html[data-ui-style="magazine"] main textarea {
+  border-bottom-width: 2px !important;
+  border-bottom-style: solid !important;
+}
+
+/* 18. Carbon Fiber */
+html[data-ui-style="carbon"] {
+  --ui-radius-card: 0.6rem;
+  --ui-radius-subcard: 0.45rem;
+  --ui-radius-btn: 0.4rem;
+  --ui-radius-input: 0.4rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 22px rgba(0, 0, 0, 0.34);
+  --ui-main-bg-image:
+    repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--app-text) 4%, transparent) 0px,
+      color-mix(in srgb, var(--app-text) 4%, transparent) 2px,
+      transparent 2px,
+      transparent 8px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--app-text) 4%, transparent) 0px,
+      color-mix(in srgb, var(--app-text) 4%, transparent) 2px,
+      transparent 2px,
+      transparent 8px
+    );
+}
+
+/* 19. Claymorphic */
+html[data-ui-style="clay"] {
+  --ui-radius-card: 1.8rem;
+  --ui-radius-subcard: 1.25rem;
+  --ui-radius-btn: 9999px;
+  --ui-radius-input: 1.25rem;
+  --ui-border-width: 2px;
+  --ui-card-shadow:
+    inset 0 3px 6px rgba(255, 255, 255, 0.16),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.18),
+    0 12px 24px -6px rgba(0, 0, 0, 0.28);
+  --ui-btn-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.25),
+    0 6px 14px -2px color-mix(in srgb, var(--app-accent) 45%, transparent);
+}
+
+/* 20. High Contrast Pro */
+html[data-ui-style="contrast"] {
+  --ui-radius-card: 0.65rem;
+  --ui-radius-subcard: 0.5rem;
+  --ui-radius-btn: 0.5rem;
+  --ui-radius-input: 0.5rem;
+  --ui-border-width: 2px;
+  --ui-card-shadow: 0 0 0 1px color-mix(in srgb, var(--app-accent) 35%, transparent);
+  --ui-header-shadow: 0 2px 0 var(--app-accent);
+  --ui-font-scale: 1.02;
+}
+html[data-ui-style="contrast"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-text) 55%, var(--app-accent)) !important;
+}
+
+/* 21. Ribbon Side Accent */
+html[data-ui-style="ribbon"] {
+  --ui-radius-card: 0.8rem;
+  --ui-radius-subcard: 0.55rem;
+  --ui-radius-btn: 0.55rem;
+  --ui-radius-input: 0.55rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset -5px 0 0 var(--app-accent), 0 6px 16px -6px rgba(0, 0, 0, 0.22);
+  --ui-header-shadow: inset 0 -2px 0 var(--app-accent), 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+html[dir="ltr"][data-ui-style="ribbon"] {
+  --ui-card-shadow: inset 5px 0 0 var(--app-accent), 0 6px 16px -6px rgba(0, 0, 0, 0.22);
+}
+
+/* 22. Floating Islands */
+html[data-ui-style="island"] {
+  --ui-radius-card: 1.65rem;
+  --ui-radius-subcard: 1.15rem;
+  --ui-radius-btn: 1.1rem;
+  --ui-radius-input: 1rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow:
+    0 18px 34px -12px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 color-mix(in srgb, var(--app-text) 10%, transparent);
+  --ui-btn-shadow: 0 10px 20px -6px color-mix(in srgb, var(--app-accent) 48%, transparent);
+  --ui-main-bg-image: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--app-accent) 14%, transparent), transparent 55%);
+}
+html[data-ui-style="island"] main .rounded-2xl.border:hover {
+  transform: translateY(-2px);
+}
+
+/* 23. Chamfer Cut Corners */
+html[data-ui-style="chamfer"] {
+  --ui-radius-card: 2px 1.6rem 2px 1.6rem;
+  --ui-radius-subcard: 2px 1rem 2px 1rem;
+  --ui-radius-btn: 2px 0.85rem 2px 0.85rem;
+  --ui-radius-input: 2px 0.75rem 2px 0.75rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 8px 20px -8px color-mix(in srgb, var(--app-accent) 32%, rgba(0, 0, 0, 0.3));
+  --ui-header-shadow: 0 2px 0 var(--app-accent);
+}
+html[data-ui-style="chamfer"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 52%, var(--app-border)) !important;
+}
+
+/* 24. Warm Paper Sheet */
+html[data-ui-style="paper"] {
+  --ui-radius-card: 0.45rem;
+  --ui-radius-subcard: 0.35rem;
+  --ui-radius-btn: 0.35rem;
+  --ui-radius-input: 0.3rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow:
+    0 3px 0 color-mix(in srgb, var(--app-border) 80%, transparent),
+    0 8px 18px -6px rgba(0, 0, 0, 0.16);
+  --ui-header-shadow: 0 1px 0 var(--app-border), 0 4px 10px rgba(0, 0, 0, 0.08);
+  --ui-main-bg-image: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 27px,
+    color-mix(in srgb, var(--app-border) 22%, transparent) 27px,
+    color-mix(in srgb, var(--app-border) 22%, transparent) 28px
+  );
+}
+
+/* 25. Dot Matrix Panel */
+html[data-ui-style="dotmatrix"] {
+  --ui-radius-card: 0.3rem;
+  --ui-radius-subcard: 0.25rem;
+  --ui-radius-btn: 0.25rem;
+  --ui-radius-input: 0.25rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  --ui-font-scale: 0.95;
+  --ui-main-bg-image:
+    radial-gradient(color-mix(in srgb, var(--app-accent) 32%, transparent) 1.15px, transparent 1.15px);
+  --ui-main-bg-size: 14px 14px;
+}
+html[data-ui-style="dotmatrix"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 44%, var(--app-border)) !important;
+}
+
+/* 26. Double Frame Gallery */
+html[data-ui-style="frame"] {
+  --ui-radius-card: 0.65rem;
+  --ui-radius-subcard: 0.45rem;
+  --ui-radius-btn: 0.45rem;
+  --ui-radius-input: 0.4rem;
+  --ui-border-width: 3px;
+  --ui-border-style: double;
+  --ui-card-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.22);
+  --ui-header-shadow: 0 3px 0 color-mix(in srgb, var(--app-accent) 30%, transparent);
+}
+html[data-ui-style="frame"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-accent) 58%, var(--app-border)) !important;
+}
+
+/* 27. Capsule Flow */
+html[data-ui-style="capsule"] {
+  --ui-radius-card: 2.1rem;
+  --ui-radius-subcard: 1.45rem;
+  --ui-radius-btn: 9999px;
+  --ui-radius-input: 9999px;
+  --ui-border-width: 1px;
+  --ui-card-shadow: 0 12px 24px -10px color-mix(in srgb, var(--app-accent) 20%, rgba(0, 0, 0, 0.22));
+  --ui-btn-shadow: 0 6px 16px -4px color-mix(in srgb, var(--app-accent) 42%, transparent);
+}
+
+/* 28. Wireframe Outline */
+html[data-ui-style="wireframe"] {
+  --ui-radius-card: 0.7rem;
+  --ui-radius-subcard: 0.5rem;
+  --ui-radius-btn: 0.5rem;
+  --ui-radius-input: 0.45rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: none;
+  --ui-header-shadow: none;
+  --ui-btn-shadow: none;
+  --ui-main-bg-image:
+    linear-gradient(color-mix(in srgb, var(--app-accent) 8%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 8%, transparent) 1px, transparent 1px);
+  --ui-main-bg-size: 36px 36px;
+}
+html[data-ui-style="wireframe"] main .rounded-2xl.border {
+  background-color: color-mix(in srgb, var(--app-card) 55%, transparent) !important;
+  border-color: color-mix(in srgb, var(--app-accent) 62%, var(--app-border)) !important;
+}
+
+/* 29. Asymmetric Split */
+html[data-ui-style="split"] {
+  --ui-radius-card: 1.4rem 0.25rem 1.4rem 0.25rem;
+  --ui-radius-subcard: 0.9rem 0.2rem 0.9rem 0.2rem;
+  --ui-radius-btn: 0.75rem 0.2rem 0.75rem 0.2rem;
+  --ui-radius-input: 0.65rem 0.2rem 0.65rem 0.2rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow: inset 0 -4px 0 var(--app-accent), 0 8px 18px -8px rgba(0, 0, 0, 0.26);
+  --ui-header-shadow: inset 0 -2px 0 var(--app-accent);
+}
+
+/* 30. Horizon Line Gradient */
+html[data-ui-style="horizon"] {
+  --ui-radius-card: 1.1rem;
+  --ui-radius-subcard: 0.8rem;
+  --ui-radius-btn: 0.7rem;
+  --ui-radius-input: 0.65rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow:
+    inset 0 2px 0 color-mix(in srgb, var(--app-accent) 78%, transparent),
+    0 12px 26px -10px color-mix(in srgb, var(--app-accent) 26%, rgba(0, 0, 0, 0.26));
+  --ui-header-shadow: 0 3px 16px -4px color-mix(in srgb, var(--app-accent) 42%, transparent);
+  --ui-main-bg-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--app-accent) 18%, transparent) 0%,
+    transparent 38%
+  );
+}
+
+/* 31. Sleek Obsidian Monolith */
+html[data-ui-style="obsidian"] {
+  --ui-radius-card: 0.95rem;
+  --ui-radius-subcard: 0.7rem;
+  --ui-radius-btn: 0.6rem;
+  --ui-radius-input: 0.6rem;
+  --ui-border-width: 1px;
+  --ui-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 16px 32px -12px rgba(0, 0, 0, 0.42);
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 14px rgba(0, 0, 0, 0.3);
+}
+html[data-ui-style="obsidian"] main .rounded-2xl.border {
+  border-color: color-mix(in srgb, var(--app-text) 16%, var(--app-border)) !important;
+}
+
+/* 32. Geometric Mosaic */
+html[data-ui-style="mosaic"] {
+  --ui-radius-card: 0.45rem;
+  --ui-radius-subcard: 0.3rem;
+  --ui-radius-btn: 0.3rem;
+  --ui-radius-input: 0.3rem;
+  --ui-border-width: 2px;
+  --ui-card-shadow: 4px 4px 0 color-mix(in srgb, var(--app-accent) 34%, var(--app-border));
+  --ui-btn-shadow: 2px 2px 0 color-mix(in srgb, var(--app-text) 35%, transparent);
+  --ui-main-bg-image:
+    linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(225deg, color-mix(in srgb, var(--app-accent) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, color-mix(in srgb, var(--app-accent) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(315deg, color-mix(in srgb, var(--app-accent) 6%, transparent) 25%, transparent 25%);
+  --ui-main-bg-size: 32px 32px;
+}

@@ -1,0 +1,1480 @@
+import React, { useState } from 'react';
+import { Settings, Layout, Check, Moon, Sun, Sparkles, Eye } from 'lucide-react';
+import { BrandingConfig } from '../types';
+import {
+  Lang,
+  getPresetDisplayInfo,
+  getStyleDisplayInfo,
+  getThemeDisplayName,
+} from '../utils/i18n';
+import { BrandingSettingsCard } from './BrandingSettingsCard';
+
+export type ThemeMode = 'dark' | 'light';
+
+export interface ThemeOption {
+  id: string;
+  name: string;
+  mode: ThemeMode;
+  bg: string;
+  card: string;
+  cardAlt: string;
+  border: string;
+  text: string;
+  muted: string;
+  inputBg: string;
+  accent: string;
+  accentText: string;
+}
+
+export const DARK_THEMES: ThemeOption[] = [
+  {
+    id: 'sea',
+    name: 'أزرق البحر الهادئ',
+    mode: 'dark',
+    bg: '#0b131d',
+    card: '#131c29',
+    cardAlt: '#0e1724',
+    border: '#1f3347',
+    text: '#f1f5f9',
+    muted: '#94a3b8',
+    inputBg: '#0c1521',
+    accent: '#00b4d8',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'rose',
+    name: 'وردي ليلي دافئ',
+    mode: 'dark',
+    bg: '#120b0f',
+    card: '#1c1218',
+    cardAlt: '#160d12',
+    border: '#3b202f',
+    text: '#fdf2f8',
+    muted: '#c4a4b4',
+    inputBg: '#150c11',
+    accent: '#e11d48',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'emerald',
+    name: 'زمردي ليلي هادئ',
+    mode: 'dark',
+    bg: '#08140d',
+    card: '#102217',
+    cardAlt: '#0c1b12',
+    border: '#1e3f2b',
+    text: '#ecfdf5',
+    muted: '#8eb89f',
+    inputBg: '#0b1911',
+    accent: '#10b981',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'gold',
+    name: 'الذهبي الملكي الداكن',
+    mode: 'dark',
+    bg: '#141109',
+    card: '#211c10',
+    cardAlt: '#19150b',
+    border: '#3d331d',
+    text: '#fefce8',
+    muted: '#b8aa8a',
+    inputBg: '#17130a',
+    accent: '#f59e0b',
+    accentText: '#111827',
+  },
+  {
+    id: 'navy',
+    name: 'كحلي صناعي هندسي',
+    mode: 'dark',
+    bg: '#0f172a',
+    card: '#1e293b',
+    cardAlt: '#162033',
+    border: '#334155',
+    text: '#f8fafc',
+    muted: '#94a3b8',
+    inputBg: '#111a2e',
+    accent: '#3b82f6',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'purple',
+    name: 'بنفسجي ملكي ليلي',
+    mode: 'dark',
+    bg: '#120d1d',
+    card: '#1e162f',
+    cardAlt: '#171025',
+    border: '#352654',
+    text: '#f5f3ff',
+    muted: '#a89bc4',
+    inputBg: '#150f22',
+    accent: '#8b5cf6',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'sunset',
+    name: 'غروب برتقالي دافئ',
+    mode: 'dark',
+    bg: '#170f0c',
+    card: '#251914',
+    cardAlt: '#1d130f',
+    border: '#442c22',
+    text: '#fff7ed',
+    muted: '#c2a395',
+    inputBg: '#1a110e',
+    accent: '#f97316',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'silver',
+    name: 'رمادي معدني أنيق',
+    mode: 'dark',
+    bg: '#111315',
+    card: '#1b1f23',
+    cardAlt: '#15181c',
+    border: '#2f363d',
+    text: '#f3f4f6',
+    muted: '#9ca3af',
+    inputBg: '#131619',
+    accent: '#64748b',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'coffee',
+    name: 'قهوة اسبريسو داكنة',
+    mode: 'dark',
+    bg: '#140f0c',
+    card: '#221a15',
+    cardAlt: '#1b1410',
+    border: '#3f3026',
+    text: '#fef3c7',
+    muted: '#b59f8f',
+    inputBg: '#18120e',
+    accent: '#d97706',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'teal-deep',
+    name: 'فيروزي الأعماق',
+    mode: 'dark',
+    bg: '#071415',
+    card: '#0f2325',
+    cardAlt: '#0b1b1d',
+    border: '#1c3e42',
+    text: '#f0fdfa',
+    muted: '#89b3b8',
+    inputBg: '#09181a',
+    accent: '#14b8a6',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'midnight-indigo',
+    name: 'نيلي منتصف الليل',
+    mode: 'dark',
+    bg: '#0b0e1f',
+    card: '#141933',
+    cardAlt: '#0f1328',
+    border: '#28325f',
+    text: '#eef2ff',
+    muted: '#9aa6d1',
+    inputBg: '#0d1124',
+    accent: '#6366f1',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'arctic-ice',
+    name: 'جليدي قطبي داكن',
+    mode: 'dark',
+    bg: '#0a151c',
+    card: '#12232e',
+    cardAlt: '#0e1c25',
+    border: '#223e50',
+    text: '#f0f9ff',
+    muted: '#8fb4c9',
+    inputBg: '#0b1820',
+    accent: '#38bdf8',
+    accentText: '#082032',
+  },
+  {
+    id: 'crimson-noir',
+    name: 'قرمزي داكن فخم',
+    mode: 'dark',
+    bg: '#160a0d',
+    card: '#241116',
+    cardAlt: '#1c0d11',
+    border: '#47212b',
+    text: '#fff1f2',
+    muted: '#c99ba6',
+    inputBg: '#190b0f',
+    accent: '#f43f5e',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'forest-moss',
+    name: 'غابة عميقة هادئة',
+    mode: 'dark',
+    bg: '#0a140f',
+    card: '#13221a',
+    cardAlt: '#0f1b15',
+    border: '#234031',
+    text: '#f0fdf4',
+    muted: '#8db59d',
+    inputBg: '#0c1711',
+    accent: '#22c55e',
+    accentText: '#052e16',
+  },
+  {
+    id: 'copper-forge',
+    name: 'نحاسي صناعي دافئ',
+    mode: 'dark',
+    bg: '#160e0a',
+    card: '#241811',
+    cardAlt: '#1c120d',
+    border: '#472e21',
+    text: '#fff7ed',
+    muted: '#c7a28c',
+    inputBg: '#18100b',
+    accent: '#e07a38',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'obsidian-lime',
+    name: 'أوبسيديان ليموني',
+    mode: 'dark',
+    bg: '#0c1109',
+    card: '#161f11',
+    cardAlt: '#11180d',
+    border: '#2c3d21',
+    text: '#f7fee7',
+    muted: '#9db58d',
+    inputBg: '#0e140b',
+    accent: '#84cc16',
+    accentText: '#1a2e05',
+  },
+  {
+    id: 'orchid-night',
+    name: 'أوركيد ليلي أنيق',
+    mode: 'dark',
+    bg: '#140b18',
+    card: '#211328',
+    cardAlt: '#1a0f20',
+    border: '#42264f',
+    text: '#fdf4ff',
+    muted: '#bd9dc9',
+    inputBg: '#170d1c',
+    accent: '#d946ef',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'petrol-blue',
+    name: 'بترولي عميق',
+    mode: 'dark',
+    bg: '#08131a',
+    card: '#10212c',
+    cardAlt: '#0c1a23',
+    border: '#1f3e52',
+    text: '#f0f9ff',
+    muted: '#88adc4',
+    inputBg: '#0a161e',
+    accent: '#0ea5e9',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'volcano-ash',
+    name: 'رماد بركاني دافئ',
+    mode: 'dark',
+    bg: '#141110',
+    card: '#221d1b',
+    cardAlt: '#1b1715',
+    border: '#423733',
+    text: '#fef2f2',
+    muted: '#b5a39e',
+    inputBg: '#171412',
+    accent: '#ef4444',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'sapphire-steel',
+    name: 'ياقوتي فولاذي',
+    mode: 'dark',
+    bg: '#0c1220',
+    card: '#151f36',
+    cardAlt: '#10182b',
+    border: '#283b63',
+    text: '#eff6ff',
+    muted: '#94aac9',
+    inputBg: '#0e1526',
+    accent: '#60a5fa',
+    accentText: '#0f172a',
+  },
+];
+
+export const LIGHT_THEMES: ThemeOption[] = [
+  {
+    id: 'light-sea',
+    name: 'نسيم البحر النهاري',
+    mode: 'light',
+    bg: '#eef6fa',
+    card: '#ffffff',
+    cardAlt: '#f5fafd',
+    border: '#cfe3ee',
+    text: '#0f293a',
+    muted: '#4b6b7f',
+    inputBg: '#f4f9fc',
+    accent: '#0284c7',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-mint',
+    name: 'أخضر نعناعي منعش',
+    mode: 'light',
+    bg: '#eef8f4',
+    card: '#ffffff',
+    cardAlt: '#f4fbf8',
+    border: '#cde6db',
+    text: '#0d2e22',
+    muted: '#496e60',
+    inputBg: '#f2faf6',
+    accent: '#059669',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-sky',
+    name: 'سماء صافية هادئة',
+    mode: 'light',
+    bg: '#f0f5ff',
+    card: '#ffffff',
+    cardAlt: '#f6f9ff',
+    border: '#d1def6',
+    text: '#102447',
+    muted: '#4e6487',
+    inputBg: '#f3f7ff',
+    accent: '#2563eb',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-sand',
+    name: 'رملي صحراوي دافئ',
+    mode: 'light',
+    bg: '#f8f4ec',
+    card: '#ffffff',
+    cardAlt: '#fcfaf5',
+    border: '#e5dac6',
+    text: '#362b1b',
+    muted: '#73644d',
+    inputBg: '#faf7f1',
+    accent: '#b45309',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-rose',
+    name: 'وردي باستيل ناعم',
+    mode: 'light',
+    bg: '#fdf2f6',
+    card: '#ffffff',
+    cardAlt: '#fef7fa',
+    border: '#f3d1de',
+    text: '#3b1526',
+    muted: '#7c4d62',
+    inputBg: '#fcf5f8',
+    accent: '#db2777',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-lavender',
+    name: 'لافندر نهاري راقي',
+    mode: 'light',
+    bg: '#f5f2fc',
+    card: '#ffffff',
+    cardAlt: '#faf8fe',
+    border: '#ded4f2',
+    text: '#261742',
+    muted: '#645485',
+    inputBg: '#f7f4fc',
+    accent: '#7c3aed',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-peach',
+    name: 'خوخي مشرق هادئ',
+    mode: 'light',
+    bg: '#fcf4ee',
+    card: '#ffffff',
+    cardAlt: '#fef9f5',
+    border: '#f0d8c6',
+    text: '#3d2213',
+    muted: '#7e5c48',
+    inputBg: '#fbf6f2',
+    accent: '#ea580c',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-slate',
+    name: 'رمادي كلاسيكي نظيف',
+    mode: 'light',
+    bg: '#f1f5f9',
+    card: '#ffffff',
+    cardAlt: '#f8fafc',
+    border: '#cbd5e1',
+    text: '#0f172a',
+    muted: '#475569',
+    inputBg: '#f8fafc',
+    accent: '#334155',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-teal',
+    name: 'أكوا فيروزي صافي',
+    mode: 'light',
+    bg: '#ecfaf9',
+    card: '#ffffff',
+    cardAlt: '#f3fcfb',
+    border: '#c5e8e5',
+    text: '#0e3330',
+    muted: '#456f6c',
+    inputBg: '#f1fbfa',
+    accent: '#0d9488',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-ivory',
+    name: 'عاجي ذهبي فاخر',
+    mode: 'light',
+    bg: '#f7f5ee',
+    card: '#ffffff',
+    cardAlt: '#fbfaf5',
+    border: '#e2dcc7',
+    text: '#2e2a1b',
+    muted: '#6d6751',
+    inputBg: '#faf8f2',
+    accent: '#ca8a04',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-indigo',
+    name: 'نيلي نهاري أنيق',
+    mode: 'light',
+    bg: '#f0f2ff',
+    card: '#ffffff',
+    cardAlt: '#f6f7ff',
+    border: '#d3d9f7',
+    text: '#1b204d',
+    muted: '#576091',
+    inputBg: '#f4f5fe',
+    accent: '#4f46e5',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-emerald',
+    name: 'زمردي صافي مشرق',
+    mode: 'light',
+    bg: '#edfbf5',
+    card: '#ffffff',
+    cardAlt: '#f4fdf9',
+    border: '#c2ead8',
+    text: '#093124',
+    muted: '#406e5e',
+    inputBg: '#f1fcf7',
+    accent: '#047857',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-coral',
+    name: 'مرجاني ناعم مشرق',
+    mode: 'light',
+    bg: '#fff3f0',
+    card: '#ffffff',
+    cardAlt: '#fff8f6',
+    border: '#f5d2ca',
+    text: '#421614',
+    muted: '#82524f',
+    inputBg: '#fef5f2',
+    accent: '#e11d48',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-arctic',
+    name: 'جليدي ناصع هادئ',
+    mode: 'light',
+    bg: '#f2f9fd',
+    card: '#ffffff',
+    cardAlt: '#f7fcfe',
+    border: '#cae4f2',
+    text: '#0d2c40',
+    muted: '#476b82',
+    inputBg: '#f4fafe',
+    accent: '#0369a1',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-olive',
+    name: 'زيتوني طبيعي مريح',
+    mode: 'light',
+    bg: '#f4f6ed',
+    card: '#ffffff',
+    cardAlt: '#f9faf5',
+    border: '#d6dec2',
+    text: '#263014',
+    muted: '#5e6b46',
+    inputBg: '#f6f8f1',
+    accent: '#4d7c0f',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-plum',
+    name: 'برقوقي فاتح راقي',
+    mode: 'light',
+    bg: '#f8f1fa',
+    card: '#ffffff',
+    cardAlt: '#fbf7fc',
+    border: '#e5d0ec',
+    text: '#361442',
+    muted: '#724d80',
+    inputBg: '#faf4fc',
+    accent: '#9333ea',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-graphite',
+    name: 'جرافيت مكتبي احترافي',
+    mode: 'light',
+    bg: '#eef0f3',
+    card: '#ffffff',
+    cardAlt: '#f6f7f9',
+    border: '#cfd5de',
+    text: '#111827',
+    muted: '#4b5563',
+    inputBg: '#f5f6f8',
+    accent: '#1e293b',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-amber',
+    name: 'عنبري نهاري مشرق',
+    mode: 'light',
+    bg: '#fdf7ea',
+    card: '#ffffff',
+    cardAlt: '#fefbf4',
+    border: '#eddcb8',
+    text: '#3d2809',
+    muted: '#7d6238',
+    inputBg: '#fcf7ec',
+    accent: '#d97706',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-cyan',
+    name: 'سماوي كريستالي نقي',
+    mode: 'light',
+    bg: '#ebfafd',
+    card: '#ffffff',
+    cardAlt: '#f3fcfe',
+    border: '#bde8f2',
+    text: '#0c303b',
+    muted: '#446d7a',
+    inputBg: '#f0fbfd',
+    accent: '#0891b2',
+    accentText: '#ffffff',
+  },
+  {
+    id: 'light-cream',
+    name: 'كريمي عسل كلاسيكي',
+    mode: 'light',
+    bg: '#f9f6f0',
+    card: '#ffffff',
+    cardAlt: '#fcfaf6',
+    border: '#e6dcc9',
+    text: '#362717',
+    muted: '#78634d',
+    inputBg: '#faf7f1',
+    accent: '#9a6b32',
+    accentText: '#ffffff',
+  },
+];
+
+export const THEMES: ThemeOption[] = [...DARK_THEMES, ...LIGHT_THEMES];
+
+export interface UiStyleOption {
+  id: string;
+  name: string;
+  shortName: string;
+  desc: string;
+  previewRadius: string;
+  previewBorder: string;
+  previewShadow: string;
+  previewBg?: string;
+}
+
+export const STYLES: UiStyleOption[] = [
+  {
+    id: 'compact',
+    name: 'كلاسيكي مدمج',
+    shortName: 'مدمج',
+    desc: 'توازن مثالي وحواف ناعمة وكثافة مريحة',
+    previewRadius: '10px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: '0 2px 6px rgba(0,0,0,0.18)',
+  },
+  {
+    id: 'modern',
+    name: 'عصري متطور',
+    shortName: 'عصري',
+    desc: 'زوايا واسعة وظلال ناعمة متدرجة',
+    previewRadius: '18px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 28%, var(--app-border))',
+    previewShadow: '0 10px 24px rgba(0,0,0,0.22)',
+  },
+  {
+    id: 'industrial',
+    name: 'صناعي هندسي',
+    shortName: 'صناعي',
+    desc: 'حواف حادة وحدود سميكة وشريط علوي هندسي',
+    previewRadius: '2px',
+    previewBorder: '2px solid var(--app-border)',
+    previewShadow: 'inset 0 3px 0 var(--app-accent)',
+  },
+  {
+    id: 'cards',
+    name: 'بطاقات بارزة 3D',
+    shortName: 'بارز 3D',
+    desc: 'ارتفاع ثلاثي الأبعاد مع قاعدة سميكة للبطاقات',
+    previewRadius: '14px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: '0 5px 0 color-mix(in srgb, var(--app-accent) 35%, var(--app-border)), 0 12px 20px rgba(0,0,0,0.24)',
+  },
+  {
+    id: 'minimal',
+    name: 'بسيط ومسطح',
+    shortName: 'بسيط',
+    desc: 'بدون ظلال وخطوط رفيعة نظيفة ومساحات هادئة',
+    previewRadius: '6px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-border) 75%, transparent)',
+    previewShadow: 'none',
+  },
+  {
+    id: 'glass',
+    name: 'زجاجي شفاف',
+    shortName: 'زجاجي',
+    desc: 'شفافية ضبابية مع لمعان حواف وإضاءة خلفية',
+    previewRadius: '18px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 45%, rgba(255,255,255,0.25))',
+    previewShadow: '0 8px 28px rgba(0,0,0,0.2)',
+    previewBg: 'color-mix(in srgb, var(--app-card) 62%, transparent)',
+  },
+  {
+    id: 'grid',
+    name: 'شبكي عالي الكثافة',
+    shortName: 'شبكي',
+    desc: 'أقصى كثافة معلوماتية مع خلفية نقطية دقيقة',
+    previewRadius: '4px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: '0 1px 2px rgba(0,0,0,0.12)',
+  },
+  {
+    id: 'soft',
+    name: 'ناعم ومستدير',
+    shortName: 'ناعم',
+    desc: 'بطاقات دائرية جداً وأزرار كبسولية مريحة',
+    previewRadius: '26px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-border) 60%, transparent)',
+    previewShadow: '0 10px 22px -6px rgba(0,0,0,0.2)',
+  },
+  {
+    id: 'neon',
+    name: 'نيون تشغيلي',
+    shortName: 'نيون',
+    desc: 'توهج ضوئي بلون الثيم حول البطاقات والأزرار',
+    previewRadius: '10px',
+    previewBorder: '1px solid var(--app-accent)',
+    previewShadow: '0 0 14px color-mix(in srgb, var(--app-accent) 55%, transparent)',
+  },
+  {
+    id: 'executive',
+    name: 'تنفيذي فاخر',
+    shortName: 'تنفيذي',
+    desc: 'إطار مزدوج أنيق مع خط ذهبي/مميز في الأعلى',
+    previewRadius: '10px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 38%, var(--app-border))',
+    previewShadow: 'inset 0 2px 0 var(--app-accent), 0 14px 30px -10px rgba(0,0,0,0.32)',
+  },
+  {
+    id: 'brutalist',
+    name: 'بروتاليست جريء',
+    shortName: 'بروتاليست',
+    desc: 'حدود سميكة صلبة وظل إزاحة حاد وعصري',
+    previewRadius: '2px',
+    previewBorder: '2px solid var(--app-text)',
+    previewShadow: '4px 4px 0 var(--app-accent)',
+  },
+  {
+    id: 'neumorphic',
+    name: 'نيمورفيك منحوت',
+    shortName: 'نيمورفيك',
+    desc: 'ظلال داخلية وخارجية مزدوجة كأنها منحوتة',
+    previewRadius: '18px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-border) 45%, transparent)',
+    previewShadow: '5px 5px 12px rgba(0,0,0,0.28), -3px -3px 8px color-mix(in srgb, var(--app-text) 8%, transparent)',
+  },
+  {
+    id: 'blueprint',
+    name: 'مخطط هندسي CAD',
+    shortName: 'مخطط',
+    desc: 'خلفية مربعات هندسية وحدود متقطعة دقيقة',
+    previewRadius: '3px',
+    previewBorder: '1px dashed var(--app-accent)',
+    previewShadow: 'none',
+  },
+  {
+    id: 'cyber',
+    name: 'سايبر مستقبلي',
+    shortName: 'سايبر',
+    desc: 'خط جانبي متوهج وزوايا تقنية حادة',
+    previewRadius: '4px 16px 4px 16px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 55%, var(--app-border))',
+    previewShadow: 'inset -3px 0 0 var(--app-accent), 0 0 12px color-mix(in srgb, var(--app-accent) 25%, transparent)',
+  },
+  {
+    id: 'terminal',
+    name: 'شاشة أوامر تقنية',
+    shortName: 'أوامر',
+    desc: 'مظهر كونسول دقيق بخطوط أفقية وحواف مربعة',
+    previewRadius: '0px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 50%, var(--app-border))',
+    previewShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 20%, transparent)',
+  },
+  {
+    id: 'aurora',
+    name: 'أورورا متوهجة',
+    shortName: 'أورورا',
+    desc: 'تدرجات لونية محيطية هادئة خلف بطاقات شفافة',
+    previewRadius: '20px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 35%, rgba(255,255,255,0.16))',
+    previewShadow: '0 10px 26px color-mix(in srgb, var(--app-accent) 22%, transparent)',
+    previewBg: 'linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 16%, var(--app-card)), var(--app-card))',
+  },
+  {
+    id: 'magazine',
+    name: 'تحريري واسع',
+    shortName: 'تحريري',
+    desc: 'خطوط سفلية أنيقة وتباعد مريح للقراءة',
+    previewRadius: '0px',
+    previewBorder: '1px solid transparent',
+    previewShadow: 'inset 0 -2px 0 var(--app-accent)',
+  },
+  {
+    id: 'carbon',
+    name: 'ألياف الكربون',
+    shortName: 'كربون',
+    desc: 'نسيج قطري صناعي مع إطار معدني بارز',
+    previewRadius: '8px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-border) 95%, var(--app-text))',
+    previewShadow: 'inset 0 1px 0 rgba(255,255,255,0.12), 0 6px 16px rgba(0,0,0,0.32)',
+  },
+  {
+    id: 'clay',
+    name: 'طيني ناعم',
+    shortName: 'طيني',
+    desc: 'بطاقات منتفخة ناعمة بلمعة علوية وظل لطيف',
+    previewRadius: '24px',
+    previewBorder: '2px solid color-mix(in srgb, var(--app-border) 50%, transparent)',
+    previewShadow: 'inset 0 2px 4px rgba(255,255,255,0.16), 0 8px 18px rgba(0,0,0,0.22)',
+  },
+  {
+    id: 'contrast',
+    name: 'تباين عالي واضح',
+    shortName: 'تباين عالي',
+    desc: 'أعلى وضوح للرؤية مع إطارات سميكة وحدّة عالية',
+    previewRadius: '8px',
+    previewBorder: '2px solid color-mix(in srgb, var(--app-text) 70%, var(--app-accent))',
+    previewShadow: '0 0 0 1px color-mix(in srgb, var(--app-accent) 40%, transparent)',
+  },
+  {
+    id: 'ribbon',
+    name: 'شريط جانبي بارز',
+    shortName: 'شريط',
+    desc: 'شريط ملون واضح على جانب كل بطاقة لتسهيل المسح البصري',
+    previewRadius: '10px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: 'inset -5px 0 0 var(--app-accent), 0 4px 12px rgba(0,0,0,0.16)',
+  },
+  {
+    id: 'island',
+    name: 'جزر عائمة',
+    shortName: 'جزر',
+    desc: 'بطاقات مرتفعة بظلال هوائية ناعمة وحركة طفو خفيفة',
+    previewRadius: '22px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-border) 55%, transparent)',
+    previewShadow: '0 14px 28px -8px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.1)',
+  },
+  {
+    id: 'chamfer',
+    name: 'حواف تقنية مشطوفة',
+    shortName: 'مشطوف',
+    desc: 'تباين هندسي بين زوايا حادة وزوايا دائرية مائلة',
+    previewRadius: '2px 20px 2px 20px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 55%, var(--app-border))',
+    previewShadow: '0 6px 16px -6px rgba(0,0,0,0.26)',
+  },
+  {
+    id: 'paper',
+    name: 'ورقي كلاسيكي',
+    shortName: 'ورقي',
+    desc: 'إحساس الأوراق المرتبة مع ظل طبقي مزدوج وحدود رفيعة',
+    previewRadius: '6px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: '0 3px 0 color-mix(in srgb, var(--app-border) 85%, transparent), 0 6px 14px rgba(0,0,0,0.12)',
+  },
+  {
+    id: 'dotmatrix',
+    name: 'مصفوفة نقاط تقنية',
+    shortName: 'نقطي',
+    desc: 'خلفية نقطية رقمية مع بطاقات مربعة محددة بدقة',
+    previewRadius: '4px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 42%, var(--app-border))',
+    previewShadow: '0 2px 6px rgba(0,0,0,0.14)',
+  },
+  {
+    id: 'frame',
+    name: 'إطار مزدوج أنيق',
+    shortName: 'إطارين',
+    desc: 'إطاران متوازيان يبرزان البطاقات كمحتوى مؤطّر فاخر',
+    previewRadius: '8px',
+    previewBorder: '3px double color-mix(in srgb, var(--app-accent) 65%, var(--app-border))',
+    previewShadow: '0 4px 12px rgba(0,0,0,0.15)',
+  },
+  {
+    id: 'capsule',
+    name: 'كبسولي انسيابي',
+    shortName: 'كبسولي',
+    desc: 'انحناءات كبسولية فائقة للأزرار والحقول والبطاقات',
+    previewRadius: '999px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 30%, var(--app-border))',
+    previewShadow: '0 8px 18px -6px rgba(0,0,0,0.2)',
+  },
+  {
+    id: 'wireframe',
+    name: 'هيكلي خطي خفيف',
+    shortName: 'هيكلي',
+    desc: 'حدود رفيعة شفافة وطابع هندسي خالي من الثقل',
+    previewRadius: '8px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 60%, transparent)',
+    previewShadow: 'none',
+    previewBg: 'transparent',
+  },
+  {
+    id: 'split',
+    name: 'ثنائي الزوايا',
+    shortName: 'ثنائي',
+    desc: 'زوايا متقابلة مختلفة مع شريط سفلي سميك بلون الثيم',
+    previewRadius: '18px 4px 18px 4px',
+    previewBorder: '1px solid var(--app-border)',
+    previewShadow: 'inset 0 -4px 0 var(--app-accent)',
+  },
+  {
+    id: 'horizon',
+    name: 'خط الأفق المتدرج',
+    shortName: 'أفق',
+    desc: 'شعاع أفقي هادئ أعلى الواجهة وتدرج لوني خفيف بالخلفية',
+    previewRadius: '14px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-accent) 28%, var(--app-border))',
+    previewShadow: 'inset 0 2px 0 color-mix(in srgb, var(--app-accent) 70%, transparent), 0 10px 22px -10px rgba(0,0,0,0.24)',
+    previewBg: 'linear-gradient(180deg, color-mix(in srgb, var(--app-accent) 12%, var(--app-card)), var(--app-card))',
+  },
+  {
+    id: 'obsidian',
+    name: 'لوحي مصقول',
+    shortName: 'مصقول',
+    desc: 'مظهر ألواح مصقولة بلمعة علوية وظل عميق هادئ',
+    previewRadius: '12px',
+    previewBorder: '1px solid color-mix(in srgb, var(--app-text) 16%, var(--app-border))',
+    previewShadow: 'inset 0 1px 0 rgba(255,255,255,0.2), 0 12px 24px -8px rgba(0,0,0,0.34)',
+  },
+  {
+    id: 'mosaic',
+    name: 'فسيفساء هندسية',
+    shortName: 'فسيفساء',
+    desc: 'خلفية شطرنجية قطرية ناعمة وإطارات حادة منظمة',
+    previewRadius: '6px',
+    previewBorder: '2px solid color-mix(in srgb, var(--app-accent) 32%, var(--app-border))',
+    previewShadow: '3px 3px 0 color-mix(in srgb, var(--app-accent) 28%, var(--app-border))',
+  },
+];
+
+export interface ThemeStylePreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  mode: ThemeMode;
+  themeId: string;
+  styleId: string;
+}
+
+export const THEME_STYLES: ThemeStylePreset[] = [
+  // 10 Dark App Theme Styles
+  { id: 'ts-marine-command', name: 'غرفة التحكم البحرية', subtitle: 'أزرق البحر × نيون تشغيلي', mode: 'dark', themeId: 'sea', styleId: 'neon' },
+  { id: 'ts-emerald-glass', name: 'الزمرد الزجاجي', subtitle: 'زمردي ليلي × زجاجي شفاف', mode: 'dark', themeId: 'emerald', styleId: 'glass' },
+  { id: 'ts-royal-gold', name: 'الفخامة الذهبية', subtitle: 'ذهبي ملكي × تنفيذي فاخر', mode: 'dark', themeId: 'gold', styleId: 'executive' },
+  { id: 'ts-cyber-navy', name: 'سايبر المحطة', subtitle: 'كحلي هندسي × سايبر مستقبلي', mode: 'dark', themeId: 'navy', styleId: 'cyber' },
+  { id: 'ts-aurora-violet', name: 'أورورا بنفسجية', subtitle: 'بنفسجي ملكي × أورورا متوهجة', mode: 'dark', themeId: 'purple', styleId: 'aurora' },
+  { id: 'ts-steel-carbon', name: 'كربون صناعي', subtitle: 'رمادي معدني × ألياف الكربون', mode: 'dark', themeId: 'silver', styleId: 'carbon' },
+  { id: 'ts-sunset-3d', name: 'غروب بارز 3D', subtitle: 'غروب برتقالي × بطاقات بارزة 3D', mode: 'dark', themeId: 'sunset', styleId: 'cards' },
+  { id: 'ts-deep-terminal', name: 'كونسول الأعماق', subtitle: 'فيروزي الأعماق × شاشة أوامر', mode: 'dark', themeId: 'teal-deep', styleId: 'terminal' },
+  { id: 'ts-espresso-clay', name: 'اسبريسو دافئ', subtitle: 'قهوة اسبريسو × طيني ناعم', mode: 'dark', themeId: 'coffee', styleId: 'clay' },
+  { id: 'ts-rose-brutal', name: 'وردي بروتاليست', subtitle: 'وردي ليلي × بروتاليست جريء', mode: 'dark', themeId: 'rose', styleId: 'brutalist' },
+
+  // 10 Light App Theme Styles
+  { id: 'ts-day-blueprint', name: 'مخطط البحر النهاري', subtitle: 'نسيم البحر × مخطط هندسي CAD', mode: 'light', themeId: 'light-sea', styleId: 'blueprint' },
+  { id: 'ts-mint-modern', name: 'نعناع عصري مشرق', subtitle: 'أخضر نعناعي × عصري متطور', mode: 'light', themeId: 'light-mint', styleId: 'modern' },
+  { id: 'ts-sky-glass', name: 'سماء زجاجية صافية', subtitle: 'سماء صافية × زجاجي شفاف', mode: 'light', themeId: 'light-sky', styleId: 'glass' },
+  { id: 'ts-sand-editorial', name: 'رملي تحريري هادئ', subtitle: 'رملي صحراوي × تحريري واسع', mode: 'light', themeId: 'light-sand', styleId: 'magazine' },
+  { id: 'ts-rose-soft', name: 'باستيل مستدير ناعم', subtitle: 'وردي باستيل × ناعم ومستدير', mode: 'light', themeId: 'light-rose', styleId: 'soft' },
+  { id: 'ts-lavender-neu', name: 'لافندر منحوت', subtitle: 'لافندر نهاري × نيمورفيك منحوت', mode: 'light', themeId: 'light-lavender', styleId: 'neumorphic' },
+  { id: 'ts-peach-clay', name: 'خوخي طيني لطيف', subtitle: 'خوخي مشرق × طيني ناعم', mode: 'light', themeId: 'light-peach', styleId: 'clay' },
+  { id: 'ts-slate-contrast', name: 'رمادي عالي التباين', subtitle: 'رمادي كلاسيكي × تباين عالي واضح', mode: 'light', themeId: 'light-slate', styleId: 'contrast' },
+  { id: 'ts-aqua-grid', name: 'أكوا شبكي دقيق', subtitle: 'أكوا فيروزي × شبكي عالي الكثافة', mode: 'light', themeId: 'light-teal', styleId: 'grid' },
+  { id: 'ts-ivory-exec', name: 'عاجي تنفيذي راقي', subtitle: 'عاجي ذهبي × تنفيذي فاخر', mode: 'light', themeId: 'light-ivory', styleId: 'executive' },
+
+  // +10 New Dark App Theme Styles
+  { id: 'ts-indigo-island', name: 'جزر منتصف الليل', subtitle: 'نيلي ليلي × جزر عائمة', mode: 'dark', themeId: 'midnight-indigo', styleId: 'island' },
+  { id: 'ts-arctic-horizon', name: 'أفق القطب الجليدي', subtitle: 'جليدي قطبي × خط الأفق', mode: 'dark', themeId: 'arctic-ice', styleId: 'horizon' },
+  { id: 'ts-crimson-ribbon', name: 'قرمزي بشريط بارز', subtitle: 'قرمزي فخم × شريط جانبي', mode: 'dark', themeId: 'crimson-noir', styleId: 'ribbon' },
+  { id: 'ts-forest-frame', name: 'غابة بإطار مزدوج', subtitle: 'غابة عميقة × إطار مزدوج', mode: 'dark', themeId: 'forest-moss', styleId: 'frame' },
+  { id: 'ts-copper-mosaic', name: 'فسيفساء نحاسية', subtitle: 'نحاسي دافئ × فسيفساء هندسية', mode: 'dark', themeId: 'copper-forge', styleId: 'mosaic' },
+  { id: 'ts-lime-dotmatrix', name: 'مصفوفة ليمون رقمية', subtitle: 'أوبسيديان ليموني × مصفوفة نقاط', mode: 'dark', themeId: 'obsidian-lime', styleId: 'dotmatrix' },
+  { id: 'ts-orchid-chamfer', name: 'أوركيد هندسي مشطوف', subtitle: 'أوركيد ليلي × حواف مشطوفة', mode: 'dark', themeId: 'orchid-night', styleId: 'chamfer' },
+  { id: 'ts-petrol-obsidian', name: 'لوح بترولي مصقول', subtitle: 'بترولي عميق × لوحي مصقول', mode: 'dark', themeId: 'petrol-blue', styleId: 'obsidian' },
+  { id: 'ts-volcano-split', name: 'بركان ثنائي الزوايا', subtitle: 'رماد بركاني × ثنائي الزوايا', mode: 'dark', themeId: 'volcano-ash', styleId: 'split' },
+  { id: 'ts-sapphire-wire', name: 'هيكل ياقوتي شفاف', subtitle: 'ياقوتي فولاذي × هيكلي خطي', mode: 'dark', themeId: 'sapphire-steel', styleId: 'wireframe' },
+
+  // +10 New Light App Theme Styles
+  { id: 'ts-lindigo-capsule', name: 'نيلي كبسولي انسيابي', subtitle: 'نيلي نهاري × كبسولي انسيابي', mode: 'light', themeId: 'light-indigo', styleId: 'capsule' },
+  { id: 'ts-lemerald-ribbon', name: 'زمردي بشريط واضح', subtitle: 'زمردي مشرق × شريط جانبي', mode: 'light', themeId: 'light-emerald', styleId: 'ribbon' },
+  { id: 'ts-lcoral-island', name: 'جزر مرجانية ناعمة', subtitle: 'مرجاني مشرق × جزر عائمة', mode: 'light', themeId: 'light-coral', styleId: 'island' },
+  { id: 'ts-larctic-horizon', name: 'جليد الأفق الصافي', subtitle: 'جليدي ناصع × خط الأفق', mode: 'light', themeId: 'light-arctic', styleId: 'horizon' },
+  { id: 'ts-lolive-paper', name: 'أوراق زيتونية هادئة', subtitle: 'زيتوني طبيعي × ورقي كلاسيكي', mode: 'light', themeId: 'light-olive', styleId: 'paper' },
+  { id: 'ts-lplum-chamfer', name: 'برقوقي مشطوف أنيق', subtitle: 'برقوقي فاتح × حواف مشطوفة', mode: 'light', themeId: 'light-plum', styleId: 'chamfer' },
+  { id: 'ts-lgraphite-frame', name: 'جرافيت مؤطّر رسمي', subtitle: 'جرافيت مكتبي × إطار مزدوج', mode: 'light', themeId: 'light-graphite', styleId: 'frame' },
+  { id: 'ts-lamber-split', name: 'عنبر ثنائي الحافة', subtitle: 'عنبري مشرق × ثنائي الزوايا', mode: 'light', themeId: 'light-amber', styleId: 'split' },
+  { id: 'ts-lcyan-dotmatrix', name: 'سماوي مصفوفة نقاط', subtitle: 'سماوي نقي × مصفوفة نقاط', mode: 'light', themeId: 'light-cyan', styleId: 'dotmatrix' },
+  { id: 'ts-lcream-mosaic', name: 'كريمي فسيفساء فاخرة', subtitle: 'كريمي عسل × فسيفساء هندسية', mode: 'light', themeId: 'light-cream', styleId: 'mosaic' },
+];
+
+interface SettingsViewProps {
+  currentMode: ThemeMode;
+  onSelectMode: (mode: ThemeMode) => void;
+  currentTheme: string;
+  onSelectTheme: (themeId: string) => void;
+  currentStyle: string;
+  onSelectStyle: (styleId: string) => void;
+  onApplyThemeStyle?: (preset: ThemeStylePreset) => void;
+  activeTheme: ThemeOption;
+  branding?: BrandingConfig;
+  onUpdateBranding?: (next: BrandingConfig) => void;
+  onPreviewWelcome?: () => void;
+  isFounder?: boolean;
+  lang?: Lang;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  currentMode,
+  onSelectMode,
+  currentTheme,
+  onSelectTheme,
+  currentStyle,
+  onSelectStyle,
+  onApplyThemeStyle,
+  activeTheme,
+  branding,
+  onUpdateBranding,
+  onPreviewWelcome,
+  isFounder = false,
+  lang = 'ar',
+}) => {
+  const isEn = lang === 'en';
+  const activeStyleObj = STYLES.find((s) => s.id === currentStyle) || STYLES[0];
+  const activeStyleInfo = getStyleDisplayInfo(activeStyleObj.id, activeStyleObj.name, activeStyleObj.desc, lang);
+  const activeThemeName = getThemeDisplayName(activeTheme.id, activeTheme.name, lang);
+  const [presetFilter, setPresetFilter] = useState<'all' | 'dark' | 'light'>('all');
+  const filteredThemeStyles =
+    presetFilter === 'all'
+      ? THEME_STYLES
+      : THEME_STYLES.filter((p) => p.mode === presetFilter);
+
+  const handleApplyPreset = (preset: ThemeStylePreset) => {
+    if (onApplyThemeStyle) {
+      onApplyThemeStyle(preset);
+    } else {
+      onSelectMode(preset.mode);
+      onSelectTheme(preset.themeId);
+      onSelectStyle(preset.styleId);
+    }
+  };
+
+  const renderThemeGrid = (list: ThemeOption[], modeLabel: string, mode: ThemeMode) => {
+    const isActiveMode = currentMode === mode;
+    return (
+      <div
+        className="space-y-4 p-4 sm:p-5 rounded-2xl border shadow-lg transition-all duration-300"
+        style={{
+          backgroundColor: activeTheme.card,
+          borderColor: isActiveMode ? activeTheme.accent : activeTheme.border,
+        }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
+          style={{ borderColor: activeTheme.border }}
+        >
+          <div className="flex items-center gap-2">
+            {mode === 'dark' ? (
+              <Moon className="w-5 h-5" style={{ color: activeTheme.accent }} />
+            ) : (
+              <Sun className="w-5 h-5 text-amber-500" />
+            )}
+            <h3 className="font-bold text-sm sm:text-base" style={{ color: activeTheme.text }}>
+              {isEn ? `${modeLabel} (${list.length} colors)` : `${modeLabel} (${list.length} لوناً اختيارياً)`}
+            </h3>
+          </div>
+          {isActiveMode && (
+            <span
+              className="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+              style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+              data-keep-white="true"
+            >
+              {isEn ? 'Active Mode' : 'الوضع النشط حالياً'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {list.map((th) => {
+            const isSelected = currentTheme === th.id;
+            const thName = getThemeDisplayName(th.id, th.name, lang);
+            return (
+              <button
+                key={th.id}
+                onClick={() => {
+                  onSelectMode(th.mode);
+                  onSelectTheme(th.id);
+                }}
+                className={`p-3 rounded-xl border ${isEn ? 'text-left' : 'text-right'} transition flex flex-col justify-between gap-2.5 hover:scale-[1.02] active:scale-[0.98]`}
+                style={{
+                  backgroundColor: th.card,
+                  borderColor: isSelected ? th.accent : th.border,
+                  boxShadow: isSelected ? `0 0 0 2px ${th.accent}55` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-5 h-5 rounded-full border shadow-sm"
+                      style={{ backgroundColor: th.accent, borderColor: th.border }}
+                    />
+                    <span
+                      className="w-4 h-4 rounded-full border"
+                      style={{ backgroundColor: th.bg, borderColor: th.border }}
+                    />
+                  </div>
+                  {isSelected && (
+                    <span
+                      className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: th.accent, color: th.accentText }}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="font-bold text-xs leading-snug" style={{ color: th.text }}>
+                    {thName}
+                  </div>
+                  <div className="flex gap-1">
+                    <span className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: th.accent }} />
+                    <span className="h-1.5 w-6 rounded-full" style={{ backgroundColor: th.border }} />
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-5 text-xs sm:text-sm">
+      {/* Founder Branding & Welcome Message (Top of Settings) */}
+      {branding && onUpdateBranding && onPreviewWelcome && (
+        <BrandingSettingsCard
+          branding={branding}
+          onUpdateBranding={onUpdateBranding}
+          onPreviewWelcome={onPreviewWelcome}
+          isFounder={isFounder}
+          activeTheme={activeTheme}
+          lang={lang}
+        />
+      )}
+
+      {/* Header */}
+      <div
+        className="p-4 sm:p-6 rounded-2xl border shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all duration-300"
+        style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}55` }}
+      >
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span
+              className="px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+              style={{
+                backgroundColor: `${activeTheme.accent}20`,
+                color: activeTheme.accent,
+                borderColor: `${activeTheme.accent}55`,
+              }}
+            >
+              {isEn ? 'Appearance & Style Settings' : 'إعدادات المظهر والأنماط'}
+            </span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold" style={{ color: activeTheme.text }}>
+            {isEn
+              ? `Themes & Display Styles (${THEME_STYLES.length} Themes × ${STYLES.length} Styles)`
+              : `الثيمات واستايلات وأنماط العرض (${THEME_STYLES.length} ثيم × ${STYLES.length} استايل)`}
+          </h2>
+          <p className="text-xs sm:text-sm mt-1" style={{ color: activeTheme.muted }}>
+            {isEn
+              ? 'Apply a ready-made Theme Style in one click or freely customize color palette, layout shape, and light/dark mode.'
+              : 'اختر ثيم استايل جاهز بضغطة واحدة أو خصّص اللون ونمط العرض والوضع الليلي/النهاري بحرية — يُطبّق ويُحفظ تلقائياً على التطبيق بالكامل.'}
+          </p>
+        </div>
+
+        {/* Mode Switcher */}
+        <div
+          className="flex items-center gap-1.5 p-1 rounded-xl border shrink-0"
+          style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border }}
+        >
+          <button
+            onClick={() => {
+              onSelectMode('dark');
+              if (!DARK_THEMES.some((t) => t.id === currentTheme)) {
+                onSelectTheme(DARK_THEMES[0].id);
+              }
+            }}
+            className="px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+            style={
+              currentMode === 'dark'
+                ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                : { color: activeTheme.muted }
+            }
+          >
+            <Moon className="w-4 h-4" />
+            <span>{isEn ? 'Dark Mode' : 'الوضع الليلي'}</span>
+          </button>
+          <button
+            onClick={() => {
+              onSelectMode('light');
+              if (!LIGHT_THEMES.some((t) => t.id === currentTheme)) {
+                onSelectTheme(LIGHT_THEMES[0].id);
+              }
+            }}
+            className="px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+            style={
+              currentMode === 'light'
+                ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                : { color: activeTheme.muted }
+            }
+          >
+            <Sun className="w-4 h-4" />
+            <span>{isEn ? 'Light Mode' : 'الوضع النهاري'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live Preview Strip */}
+      <div
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border text-xs transition-all duration-300"
+        style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border, color: activeTheme.muted }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Eye className="w-4 h-4 shrink-0" style={{ color: activeTheme.accent }} />
+          <span>{isEn ? 'Active look:' : 'المظهر النشط الآن:'}</span>
+          <strong style={{ color: activeTheme.text }}>
+            {isEn
+              ? `${currentMode === 'dark' ? 'Dark' : 'Light'} • ${activeThemeName}`
+              : `${currentMode === 'dark' ? 'ليلي' : 'نهاري'} • ${activeThemeName}`}
+          </strong>
+          <span>•</span>
+          <strong style={{ color: activeTheme.accent }}>
+            {isEn ? `Style: ${activeStyleInfo.name}` : `استايل: ${activeStyleInfo.name}`}
+          </strong>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <input
+            type="text"
+            readOnly
+            value={isEn ? 'Input preview' : 'معاينة حقل إدخال'}
+            className="px-2.5 py-1 rounded-lg border text-[11px] w-32 focus:outline-none"
+            style={{ backgroundColor: activeTheme.inputBg, borderColor: activeTheme.border, color: activeTheme.text }}
+          />
+          <button
+            type="button"
+            className="btn-accent px-3 py-1 rounded-lg text-[11px] font-bold"
+            style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+            data-keep-white="true"
+          >
+            {isEn ? 'Test Button' : 'زر تجريبي'}
+          </button>
+        </div>
+      </div>
+
+      {/* Curated App Theme Styles */}
+      <div
+        className="space-y-4 border p-4 sm:p-5 rounded-2xl shadow-lg transition-all duration-300"
+        style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
+          style={{ borderColor: activeTheme.border }}
+        >
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5" style={{ color: activeTheme.accent }} />
+            <h3 className="font-bold text-sm sm:text-base" style={{ color: activeTheme.text }}>
+              {isEn
+                ? `Complete App Theme Styles (${THEME_STYLES.length} Presets)`
+                : `ثيم استايل متكامل للتطبيق (${THEME_STYLES.length} ثيم جاهز)`}
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              className="flex items-center gap-1 p-0.5 rounded-lg border"
+              style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border }}
+            >
+              {(
+                [
+                  { id: 'all', label: isEn ? `All (${THEME_STYLES.length})` : `الكل (${THEME_STYLES.length})` },
+                  { id: 'dark', label: isEn ? 'Dark (20)' : 'ليلي (20)' },
+                  { id: 'light', label: isEn ? 'Light (20)' : 'نهاري (20)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPresetFilter(tab.id)}
+                  className="px-2.5 py-1 rounded-md text-[11px] font-bold transition"
+                  style={
+                    presetFilter === tab.id
+                      ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                      : { color: activeTheme.muted }
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {filteredThemeStyles.map((preset) => {
+            const th = THEMES.find((t) => t.id === preset.themeId) || DARK_THEMES[0];
+            const st = STYLES.find((s) => s.id === preset.styleId) || STYLES[0];
+            const presetInfo = getPresetDisplayInfo(preset.id, preset.name, preset.subtitle, lang);
+            const isSelected = currentTheme === preset.themeId && currentStyle === preset.styleId;
+
+            return (
+              <button
+                key={preset.id}
+                onClick={() => handleApplyPreset(preset)}
+                className={`p-3 rounded-xl border ${isEn ? 'text-left' : 'text-right'} transition-all hover:scale-[1.02] active:scale-[0.98] flex flex-col gap-2.5`}
+                style={{
+                  backgroundColor: th.bg,
+                  borderColor: isSelected ? th.accent : th.border,
+                  boxShadow: isSelected ? `0 0 0 2px ${th.accent}66` : undefined,
+                }}
+              >
+                {/* Mini App Mockup */}
+                <div
+                  className="p-2.5 flex flex-col gap-1.5"
+                  style={{
+                    backgroundColor: st.id === 'glass' ? `${th.card}b8` : th.card,
+                    borderRadius: st.previewRadius,
+                    border: st.previewBorder
+                      .replace(/var\(--app-border\)/g, th.border)
+                      .replace(/var\(--app-accent\)/g, th.accent)
+                      .replace(/var\(--app-text\)/g, th.text),
+                    boxShadow: st.previewShadow
+                      .replace(/var\(--app-border\)/g, th.border)
+                      .replace(/var\(--app-accent\)/g, th.accent)
+                      .replace(/var\(--app-text\)/g, th.text),
+                  }}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: th.accent }} />
+                      <span className="h-1.5 w-10 rounded-full opacity-80" style={{ backgroundColor: th.text }} />
+                    </div>
+                    <span
+                      className="text-[9px] font-bold px-1.5 py-0.5"
+                      style={{
+                        backgroundColor: `${th.accent}26`,
+                        color: th.accent,
+                        borderRadius: st.id === 'terminal' || st.id === 'industrial' ? '2px' : '999px',
+                      }}
+                    >
+                      {isEn
+                        ? preset.mode === 'dark' ? 'Dark' : 'Light'
+                        : preset.mode === 'dark' ? 'ليلي' : 'نهاري'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2 flex-1 rounded-sm" style={{ backgroundColor: th.cardAlt, border: `1px solid ${th.border}` }} />
+                    <span
+                      className="h-2 w-8"
+                      style={{
+                        backgroundColor: th.accent,
+                        borderRadius: st.previewRadius === '0px' ? '0px' : '6px',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Preset Label */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs truncate" style={{ color: th.text }}>
+                      {presetInfo.name}
+                    </div>
+                    <div className="text-[10px] truncate" style={{ color: th.muted }}>
+                      {presetInfo.subtitle}
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span
+                      className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: th.accent, color: th.accentText }}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* UI Display Styles & Patterns Section */}
+      <div
+        className="space-y-4 border p-4 sm:p-5 rounded-2xl shadow-lg transition-all duration-300"
+        style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
+          style={{ borderColor: activeTheme.border }}
+        >
+          <div className="flex items-center gap-2">
+            <Layout className="w-5 h-5" style={{ color: activeTheme.accent }} />
+            <h3 className="font-bold text-sm sm:text-base" style={{ color: activeTheme.text }}>
+              {isEn
+                ? `Display Styles & Shapes (${STYLES.length} Active Styles)`
+                : `استايلات وأنماط العرض (${STYLES.length} استايل فعّال)`}
+            </h3>
+          </div>
+          <span className="text-[11px]" style={{ color: activeTheme.muted }}>
+            {isEn
+              ? 'Applies instantly to cards, buttons, inputs, and backdrops'
+              : 'يُطبّق على البطاقات والأزرار والحقول والخلفيات فوراً'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {STYLES.map((st) => {
+            const isSelected = currentStyle === st.id;
+            const stInfo = getStyleDisplayInfo(st.id, st.name, st.desc, lang);
+            return (
+              <button
+                key={st.id}
+                onClick={() => onSelectStyle(st.id)}
+                className={`p-3 rounded-xl border ${isEn ? 'text-left' : 'text-right'} transition-all hover:scale-[1.015] active:scale-[0.99] flex flex-col justify-between gap-2`}
+                style={{
+                  backgroundColor: isSelected ? `${activeTheme.accent}18` : activeTheme.cardAlt,
+                  borderColor: isSelected ? activeTheme.accent : activeTheme.border,
+                }}
+              >
+                {/* Live Shape Preview Box */}
+                <div
+                  className="w-full h-11 flex items-center justify-between px-3 transition-all"
+                  style={{
+                    background: st.previewBg || activeTheme.card,
+                    borderRadius: st.previewRadius,
+                    border: st.previewBorder,
+                    boxShadow: st.previewShadow,
+                  }}
+                >
+                  <span
+                    className="h-2 w-12 rounded-full"
+                    style={{ backgroundColor: activeTheme.text, opacity: 0.7 }}
+                  />
+                  <span
+                    className="h-4 w-9"
+                    style={{
+                      backgroundColor: activeTheme.accent,
+                      borderRadius:
+                        st.id === 'soft' || st.id === 'clay' || st.id === 'capsule'
+                          ? '999px'
+                          : st.id === 'terminal' || st.id === 'industrial' || st.id === 'brutalist'
+                          ? '2px'
+                          : '6px',
+                    }}
+                  />
+                </div>
+
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      className="text-xs font-bold truncate"
+                      style={{ color: activeTheme.text }}
+                    >
+                      {stInfo.name}
+                    </div>
+                    <div className="text-[10px] mt-0.5 leading-snug" style={{ color: activeTheme.muted }}>
+                      {stInfo.desc}
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span
+                      className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Dark Mode Color Palettes */}
+      {renderThemeGrid(
+        DARK_THEMES,
+        isEn ? 'Dark Mode Color Palettes' : 'ألوان الوضع الليلي الأساسية',
+        'dark'
+      )}
+
+      {/* Light Mode Color Palettes */}
+      {renderThemeGrid(
+        LIGHT_THEMES,
+        isEn ? 'Light Mode Color Palettes' : 'ألوان الوضع النهاري الأساسية',
+        'light'
+      )}
+
+      {/* Tiny Footer Indicator */}
+      <div className="flex items-center justify-center gap-2 text-[11px]" style={{ color: activeTheme.muted }}>
+        <Settings className="w-3.5 h-3.5" style={{ color: activeTheme.accent }} />
+        <span>
+          {isEn
+            ? 'Your mode, theme, style, and preset choices are saved automatically on this device.'
+            : 'يتم حفظ اختيارك للوضع واللون والاستايل والثيم المتكامل تلقائياً في ذاكرة الجهاز.'}
+        </span>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "RO. KABO Water Plant Manager",
+  "description": "نظام إدارة محطة تحلية المياه RO. KABO - قراءات العدادات، تحليل الذكاء الاصطناعي، لوحة تحكم الإدارة، وإدارة الأقسام",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
