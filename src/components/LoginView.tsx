@@ -14,8 +14,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 
 interface LoginViewProps {
@@ -49,7 +47,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotInput, setForgotInput] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [forgotMessage, setForgotMessage] = useState('');
-  const [showDemoHint, setShowDemoHint] = useState(false);
 
   const logoSrc = branding.loginLogo || branding.appLogo;
 
@@ -92,11 +89,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     });
   };
 
-  const defaultFounder =
-    users.find((u) => u.role === 'founder' && u.status !== 'disabled') ||
-    users.find((u) => u.status !== 'disabled') ||
-    users[0];
-
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -111,11 +103,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     const matched = findMatchingUser(cleanUser);
     if (!matched) {
-      setError(
-        lang === 'ar'
-          ? 'اسم المستخدم غير موجود. جرّب: rashid أو اضغط "دخول سريع كمؤسس" بالأسفل.'
-          : 'Username not found. Try "rashid" or use Quick Founder Login below.'
-      );
+      setError(t.invalidCreds);
       return;
     }
 
@@ -127,15 +115,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     const hasCustomPassword = Boolean(matched.password && matched.password.length > 0);
     const expectedPassword = hasCustomPassword ? matched.password! : '123456';
     if (cleanPass !== expectedPassword) {
-      setError(
-        lang === 'ar'
-          ? hasCustomPassword
-            ? 'الرقم السري غير صحيح. يمكنك تعديله من قسم المستخدمين والصلاحيات أو طلب الاستعادة.'
-            : 'الرقم السري غير صحيح. الرقم الافتراضي هو: 123456'
-          : hasCustomPassword
-          ? 'Incorrect password. Update it from Users & Permissions or request a reset.'
-          : 'Incorrect password. Default password is: 123456'
-      );
+      setError(t.invalidCreds);
       return;
     }
 
@@ -370,111 +350,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <LogIn className="w-4 h-4" />
               <span>{t.loginBtn}</span>
             </button>
-
-            {/* Visible Default Credentials + One-Click Quick Login (only while founder uses default password) */}
-            {defaultFounder && !(defaultFounder.password && defaultFounder.password.length > 0) && (
-              <div
-                className="pt-3 border-t space-y-2.5"
-                style={{ borderColor: activeTheme.border }}
-              >
-                <div
-                  className="p-2.5 rounded-xl border text-[11px] flex flex-col gap-1.5"
-                  style={{
-                    backgroundColor: activeTheme.cardAlt,
-                    borderColor: activeTheme.border,
-                    color: activeTheme.muted,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span>{lang === 'ar' ? 'اسم المستخدم (المؤسس):' : 'Founder Username:'}</span>
-                    <strong className="font-mono select-all" style={{ color: activeTheme.text }}>
-                      {(defaultFounder.username && defaultFounder.username.trim()) ||
-                        (defaultFounder.email.split('@')[0] || 'rashid')}
-                    </strong>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>{lang === 'ar' ? 'الرقم السري الافتراضي:' : 'Default Password:'}</span>
-                    <strong className="font-mono select-all" style={{ color: activeTheme.accent }}>
-                      123456
-                    </strong>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onLoginSuccess(defaultFounder, rememberMe)}
-                  className="w-full py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition hover:opacity-90"
-                  style={{
-                    backgroundColor: `${activeTheme.accent}18`,
-                    borderColor: `${activeTheme.accent}66`,
-                    color: activeTheme.accent,
-                  }}
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>
-                    {lang === 'ar'
-                      ? `دخول سريع بحساب المؤسس (${defaultFounder.name})`
-                      : `Quick Sign In as Founder`}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {/* Collapsible list of other default accounts (hidden once customized) */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDemoHint((prev) => !prev)}
-                className="w-full flex items-center justify-center gap-1 text-[10px] opacity-75 hover:opacity-100 transition"
-                style={{ color: activeTheme.muted }}
-              >
-                <span>{lang === 'ar' ? 'تلميح حسابات النظام الافتراضية' : 'Default system accounts hint'}</span>
-                {showDemoHint ? (
-                  <ChevronUp className="w-3 h-3" />
-                ) : (
-                  <ChevronDown className="w-3 h-3" />
-                )}
-              </button>
-              {showDemoHint && (
-                <div
-                  className="mt-2 p-2.5 rounded-xl border text-[10px] space-y-1.5"
-                  style={{
-                    backgroundColor: activeTheme.cardAlt,
-                    borderColor: activeTheme.border,
-                    color: activeTheme.muted,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span>{lang === 'ar' ? 'المدير:' : 'Manager:'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsername('khaled.m');
-                        setPassword('123456');
-                      }}
-                      className="font-mono font-bold hover:underline"
-                      style={{ color: activeTheme.accent }}
-                    >
-                      khaled.m / 123456
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>{lang === 'ar' ? 'مشرف SWRO:' : 'SWRO Sup:'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsername('ziad.swro');
-                        setPassword('123456');
-                      }}
-                      className="font-mono font-bold hover:underline"
-                      style={{ color: activeTheme.accent }}
-                    >
-                      ziad.swro / 123456
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
           </form>
         ) : (
           <form onSubmit={handleForgotSubmit} className="space-y-4">
