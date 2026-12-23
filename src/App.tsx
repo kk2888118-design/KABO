@@ -335,13 +335,57 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const autoPulledUidRef = useRef<string | null>(null);
+  const usersRef = useRef<User[]>(users);
 
-  const safeSaveStorage = (key: string, value: string) => {
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
+  const safeSaveStorage = (key: string, value: string): boolean => {
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch {
-      // ignore storage quota or privacy mode errors
+      return false;
     }
+  };
+
+  const persistUsersNow = (next: User[]): boolean => {
+    usersRef.current = next;
+    const saved = safeSaveStorage('ro_kabo_users', JSON.stringify(next));
+    if (!saved) {
+      setSyncError(
+        lang === 'en'
+          ? 'Browser storage is full; could not save users locally. Connect Google Cloud Sync or clear old files.'
+          : 'ذاكرة المتصفح ممتلئة ولم يتم حفظ التعديلات محلياً. اربط حساب Google للمزامنة السحابية أو امسح بعض الملفات القديمة.'
+      );
+    }
+    return saved;
+  };
+
+  const mergeUsersPreferNewest = (localUsers: User[], remoteUsers: User[]): User[] => {
+    const parseTs = (u: User) => {
+      const t = u.passwordUpdatedAt ? Date.parse(u.passwordUpdatedAt) : NaN;
+      return Number.isFinite(t) ? t : 0;
+    };
+    const hasHash = (u: User) => Boolean(u.passwordHash && u.passwordHash.length > 0);
+    const map = new Map<string, User>();
+    localUsers.forEach((u) => map.set(u.id, u));
+    remoteUsers.forEach((remote) => {
+      const local = map.get(remote.id);
+      if (!local) {
+        map.set(remote.id, remote);
+        return;
+      }
+      const localTs = parseTs(local);
+      const remoteTs = parseTs(remote);
+      if (remoteTs > localTs) {
+        map.set(remote.id, remote);
+      } else if (remoteTs === localTs && hasHash(remote) && !hasHash(local)) {
+        map.set(remote.id, remote);
+      }
+    });
+    return Array.from(map.values());
   };
 
   useEffect(() => {
@@ -359,8 +403,12 @@ export default function App() {
               setRoles(remote.roles);
             }
             if (remote.users.length > 0) {
-              setUsers(remote.users);
-              setCurrentUser((prev) => remote.users.find((u) => u.id === prev.id) || remote.users[0] || prev);
+              setUsers((prev) => {
+                const merged = mergeUsersPreferNewest(prev, remote.users);
+                persistUsersNow(merged);
+                setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
+                return merged;
+              });
               setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
             }
           } catch {
@@ -1729,8 +1777,12 @@ export default function App() {
       if (snap.alerts.length > 0) setAlerts(snap.alerts);
       if (snap.roles.length > 0) setRoles(snap.roles);
       if (snap.users.length > 0) {
-        setUsers(snap.users);
-        setCurrentUser((prev) => snap.users.find((u) => u.id === prev.id) || snap.users[0] || prev);
+        setUsers((prev) => {
+          const merged = mergeUsersPreferNewest(prev, snap.users);
+          persistUsersNow(merged);
+          setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
+          return merged;
+        });
       }
       if (snap.meta) {
         handleSaveLauncherId(snap.meta.launcherId);
@@ -1758,7 +1810,8 @@ export default function App() {
     setSyncError(null);
     setSyncMessage(null);
     try {
-      const sanitizedUsers = await Promise.all(users.map((u) => sanitizeUserWithHash(u)));
+      const sanitizedUsers = await Promise.all(usersRef.current.map((u) => sanitizeUserWithHash(u)));
+      persistUsersNow(sanitizedUsers);
       setUsers(sanitizedUsers);
 
       const tasks: Promise<unknown>[] = [
@@ -1802,53 +1855,99 @@ export default function App() {
     }
   };
 
-  const syncUserToCloudIfReady = (userObj: User) => {
-    if (fbUser && isUserAuthorizedForSync(fbUser)) {
-      pushPlantUser(userObj).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud user sync failed');
-      });
+  const syncUserToCloudIfReady = async (userObj: User): Promise<{ synced: boolean; error?: string }> => {
+    const activeFb = auth.currentUser || fbUser;
+    if (!activeFb || !isUserAuthorizedForSync(activeFb)) {
+      return { synced: false };
+    }
+    try {
+      await pushPlantUser(userObj);
+      return { synced: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cloud user sync failed';
+      setSyncError(msg);
+      return { synced: false, error: msg };
     }
   };
 
   const syncRoleToCloudIfReady = (roleObj: RoleDefinition) => {
-    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
       pushPlantRole(roleObj).catch((err) => {
         setSyncError(err instanceof Error ? err.message : 'Cloud role sync failed');
       });
     }
   };
 
-  const handleAddUser = (newUser: User) => {
-    void (async () => {
+  const handleAddUser = async (newUser: User): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
+    try {
       const sanitized = await sanitizeUserWithHash(newUser);
-      setUsers((prev) => [sanitized, ...prev]);
-      syncUserToCloudIfReady(sanitized);
+      const next = [sanitized, ...usersRef.current];
+      const savedLocal = persistUsersNow(next);
+      setUsers(next);
+      const cloud = await syncUserToCloudIfReady(sanitized);
       logAudit('إضافة مستخدم', 'users', `تم إضافة "${sanitized.name}" (${sanitized.email}) بدور ${sanitized.role}`);
-    })();
+      if (!savedLocal && !cloud.synced) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error:
+            cloud.error ||
+            (lang === 'en'
+              ? 'Could not save user to local storage or cloud.'
+              : 'تعذّر حفظ المستخدم محلياً أو في السحابة.'),
+        };
+      }
+      return { ok: true, syncedCloud: cloud.synced, error: cloud.error };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to hash/save user password';
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
   };
 
-  const handleUpdateUser = (updatedUser: User) => {
-    void (async () => {
-      const existing = users.find((u) => u.id === updatedUser.id);
+  const handleUpdateUser = async (updatedUser: User): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
+    try {
+      const existing = usersRef.current.find((u) => u.id === updatedUser.id);
       const mergedInput: User = {
         ...updatedUser,
         passwordHash: updatedUser.passwordHash || existing?.passwordHash,
       };
       const sanitized = await sanitizeUserWithHash(mergedInput);
-      setUsers((prev) => prev.map((u) => (u.id === sanitized.id ? sanitized : u)));
+      const next = usersRef.current.map((u) => (u.id === sanitized.id ? sanitized : u));
+      const savedLocal = persistUsersNow(next);
+      setUsers(next);
       setCurrentUser((prev) => (prev.id === sanitized.id ? sanitized : prev));
-      syncUserToCloudIfReady(sanitized);
+      const cloud = await syncUserToCloudIfReady(sanitized);
       logAudit('تعديل مستخدم', 'users', `تم تحديث بيانات "${sanitized.name}"`);
-    })();
+      if (!savedLocal && !cloud.synced) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error:
+            cloud.error ||
+            (lang === 'en'
+              ? 'Could not save changes to local storage or cloud.'
+              : 'تعذّر حفظ التعديلات محلياً أو في السحابة.'),
+        };
+      }
+      return { ok: true, syncedCloud: cloud.synced, error: cloud.error };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update user password';
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
   };
 
   const handleToggleUserStatus = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
+    const target = usersRef.current.find((u) => u.id === userId);
     if (!target) return;
     const nextStatus: 'active' | 'disabled' = target.status === 'disabled' ? 'active' : 'disabled';
     const nextUser: User = { ...target, status: nextStatus };
-    setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
-    syncUserToCloudIfReady(nextUser);
+    const next = usersRef.current.map((u) => (u.id === userId ? nextUser : u));
+    persistUsersNow(next);
+    setUsers(next);
+    void syncUserToCloudIfReady(nextUser);
     logAudit(
       nextStatus === 'disabled' ? 'تعطيل حساب' : 'تفعيل حساب',
       'users',
@@ -1857,8 +1956,10 @@ export default function App() {
   };
 
   const handleDeleteUser = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
-    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    const target = usersRef.current.find((u) => u.id === userId);
+    const next = usersRef.current.filter((u) => u.id !== userId);
+    persistUsersNow(next);
+    setUsers(next);
     try {
       const deleted = safeLoadArray<string>('ro_kabo_deleted_user_ids', []);
       if (!deleted.includes(userId)) {
@@ -1867,7 +1968,8 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
       removePlantUser(userId).catch((err) => {
         setSyncError(err instanceof Error ? err.message : 'Cloud user delete failed');
       });
@@ -1878,20 +1980,27 @@ export default function App() {
   };
 
   const handleAssignRole = (userId: string, roleId: string) => {
-    const target = users.find((u) => u.id === userId);
+    const target = usersRef.current.find((u) => u.id === userId);
     const roleName = roles.find((r) => r.id === roleId)?.name || roleId;
     if (!target) return;
     const nextUser: User = { ...target, role: roleId };
-    setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
-    syncUserToCloudIfReady(nextUser);
+    const next = usersRef.current.map((u) => (u.id === userId ? nextUser : u));
+    persistUsersNow(next);
+    setUsers(next);
+    void syncUserToCloudIfReady(nextUser);
     logAudit('تعيين دور', 'roles', `تم تغيير دور "${target.name}" إلى "${roleName}"`);
   };
 
-  const handleResetPassword = (userId: string, newPassword?: string) => {
-    const target = users.find((u) => u.id === userId);
-    if (!target) return;
+  const handleResetPassword = async (
+    userId: string,
+    newPassword?: string
+  ): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
+    const target = usersRef.current.find((u) => u.id === userId);
+    if (!target) {
+      return { ok: false, error: lang === 'en' ? 'Account not found.' : 'الحساب غير موجود.' };
+    }
     const finalPassword = newPassword && newPassword.trim() ? newPassword.trim() : '123456';
-    void (async () => {
+    try {
       const sanitized = await sanitizeUserWithHash(
         {
           ...target,
@@ -1900,15 +2009,33 @@ export default function App() {
         },
         finalPassword
       );
-      setUsers((prev) => prev.map((u) => (u.id === userId ? sanitized : u)));
+      const next = usersRef.current.map((u) => (u.id === userId ? sanitized : u));
+      const savedLocal = persistUsersNow(next);
+      setUsers(next);
       setCurrentUser((prev) => (prev.id === userId ? sanitized : prev));
-      syncUserToCloudIfReady(sanitized);
+      const cloud = await syncUserToCloudIfReady(sanitized);
       logAudit(
         'تحديث كلمة المرور',
         'users',
-        `تم تحديث/إعادة تعيين كلمة مرور حساب "${target.name}" وتشفيرها وحفظها سحابياً`
+        `تم تحديث/إعادة تعيين كلمة مرور حساب "${target.name}" وتشفيرها وحفظها${cloud.synced ? ' سحابياً' : ' محلياً'}`
       );
-    })();
+      if (!savedLocal && !cloud.synced) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error:
+            cloud.error ||
+            (lang === 'en'
+              ? 'Could not save the new password to local storage or cloud.'
+              : 'تعذّر حفظ كلمة المرور الجديدة محلياً أو في السحابة.'),
+        };
+      }
+      return { ok: true, syncedCloud: cloud.synced, error: cloud.error };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to hash/save password';
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
   };
 
   const handleSaveRole = (role: RoleDefinition) => {
@@ -1998,11 +2125,13 @@ export default function App() {
   };
 
   const handleRequestPasswordReset = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
+    const target = usersRef.current.find((u) => u.id === userId);
     if (target) {
       const nextUser: User = { ...target, passwordResetRequested: true };
-      setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
-      syncUserToCloudIfReady(nextUser);
+      const next = usersRef.current.map((u) => (u.id === userId ? nextUser : u));
+      persistUsersNow(next);
+      setUsers(next);
+      void syncUserToCloudIfReady(nextUser);
     }
     if (target) {
       setAuditLogs((prev) =>

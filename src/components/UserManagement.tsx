@@ -56,12 +56,12 @@ interface UserManagementProps {
   roles: RoleDefinition[];
   auditLogs: AuditLogEntry[];
   currentUser: User;
-  onAddUser: (user: User) => void;
-  onUpdateUser: (user: User) => void;
+  onAddUser: (user: User) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
+  onUpdateUser: (user: User) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
   onToggleUserStatus: (userId: string) => void;
   onDeleteUser: (userId: string) => void;
   onAssignRole: (userId: string, roleId: string) => void;
-  onResetPassword: (userId: string, newPassword?: string) => void;
+  onResetPassword: (userId: string, newPassword?: string) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
   onSaveRole: (role: RoleDefinition) => void;
   onDeleteRole: (roleId: string) => void;
   onSwitchUser: (user: User) => void;
@@ -167,6 +167,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [resetPwdUser, setResetPwdUser] = useState<User | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [showResetPwd, setShowResetPwd] = useState(false);
+  const [savingPwd, setSavingPwd] = useState(false);
+  const [resetPwdError, setResetPwdError] = useState('');
+  const [savingUser, setSavingUser] = useState(false);
 
   // Add / Edit User Modal state
   const [showUserModal, setShowUserModal] = useState(false);
@@ -257,8 +260,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     );
   };
 
-  const handleSaveUserForm = (e: React.FormEvent) => {
+  const handleSaveUserForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingUser) return;
     setUFormError('');
     if (!uName.trim() || !uEmail.trim()) return;
 
@@ -304,60 +308,83 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       ? [uDeptId]
       : [];
 
-    if (editingUser) {
-      onUpdateUser({
-        ...editingUser,
-        name: uName.trim(),
-        username: cleanUsername,
-        ...(cleanPwd
-          ? {
-              password: cleanPwd,
-              passwordUpdatedAt: new Date().toISOString(),
-              passwordResetRequested: false,
-            }
-          : {}),
-        email: uEmail.trim(),
-        title: uTitle.trim() || editingUser.title,
-        role: canUsersAssignRole ? uRole : editingUser.role,
-        departmentId: uDeptId || undefined,
-        allowedDepartmentIds: finalAllowedDepts,
-        phone: uPhone.trim(),
-        status: canUsersToggle ? uStatus : editingUser.status || 'active',
-      });
-      flash(
-        'success',
-        cleanPwd
-          ? isEn
-            ? `Updated profile & password for "${uName.trim()}" (@${cleanUsername}).`
-            : `تم تحديث بيانات وكلمة مرور "${uName.trim()}" (@${cleanUsername}) بنجاح.`
-          : isEn
-          ? `Updated profile for "${uName.trim()}" (@${cleanUsername}).`
-          : `تم تحديث بيانات "${uName.trim()}" (@${cleanUsername}) بنجاح.`
-      );
-    } else {
-      const initialPassword = cleanPwd || '123456';
-      onAddUser({
-        id: `usr-${Date.now()}`,
-        name: uName.trim(),
-        username: cleanUsername,
-        password: initialPassword,
-        passwordUpdatedAt: new Date().toISOString(),
-        email: uEmail.trim(),
-        title: uTitle.trim() || (isEn ? 'Plant Staff' : 'موظف في المحطة'),
-        role: uRole,
-        departmentId: uDeptId || undefined,
-        allowedDepartmentIds: finalAllowedDepts,
-        phone: uPhone.trim() || '+966 50 000 0000',
-        status: 'active',
-      });
-      flash(
-        'success',
-        isEn
-          ? `Registered "${uName.trim()}" with username "@${cleanUsername}".`
-          : `تم تسجيل المستخدم "${uName.trim()}" باسم دخول "@${cleanUsername}" بنجاح.`
-      );
+    setSavingUser(true);
+    try {
+      if (editingUser) {
+        const res = await onUpdateUser({
+          ...editingUser,
+          name: uName.trim(),
+          username: cleanUsername,
+          ...(cleanPwd
+            ? {
+                password: cleanPwd,
+                passwordUpdatedAt: new Date().toISOString(),
+                passwordResetRequested: false,
+              }
+            : {}),
+          email: uEmail.trim(),
+          title: uTitle.trim() || editingUser.title,
+          role: canUsersAssignRole ? uRole : editingUser.role,
+          departmentId: uDeptId || undefined,
+          allowedDepartmentIds: finalAllowedDepts,
+          phone: uPhone.trim(),
+          status: canUsersToggle ? uStatus : editingUser.status || 'active',
+        });
+        if (res && res.ok === false) {
+          setUFormError(res.error || (isEn ? 'Failed to save changes.' : 'فشل حفظ التعديلات.'));
+          return;
+        }
+        const cloudNote =
+          res && res.syncedCloud === true
+            ? isEn ? ' (Synced to cloud)' : ' (تمت المزامنة سحابياً)'
+            : res && res.error
+            ? isEn ? ' (Saved locally only)' : ' (حُفظ محلياً فقط)'
+            : '';
+        flash(
+          'success',
+          (cleanPwd
+            ? isEn
+              ? `Updated profile & password for "${uName.trim()}" (@${cleanUsername}).`
+              : `تم تحديث بيانات وكلمة مرور "${uName.trim()}" (@${cleanUsername}) بنجاح.`
+            : isEn
+            ? `Updated profile for "${uName.trim()}" (@${cleanUsername}).`
+            : `تم تحديث بيانات "${uName.trim()}" (@${cleanUsername}) بنجاح.`) + cloudNote
+        );
+      } else {
+        const initialPassword = cleanPwd || '123456';
+        const res = await onAddUser({
+          id: `usr-${Date.now()}`,
+          name: uName.trim(),
+          username: cleanUsername,
+          password: initialPassword,
+          passwordUpdatedAt: new Date().toISOString(),
+          email: uEmail.trim(),
+          title: uTitle.trim() || (isEn ? 'Plant Staff' : 'موظف في المحطة'),
+          role: uRole,
+          departmentId: uDeptId || undefined,
+          allowedDepartmentIds: finalAllowedDepts,
+          phone: uPhone.trim() || '+966 50 000 0000',
+          status: 'active',
+        });
+        if (res && res.ok === false) {
+          setUFormError(res.error || (isEn ? 'Failed to add user.' : 'فشل إضافة المستخدم.'));
+          return;
+        }
+        const cloudNote =
+          res && res.syncedCloud === true
+            ? isEn ? ' (Synced to cloud)' : ' (تمت المزامنة سحابياً)'
+            : '';
+        flash(
+          'success',
+          (isEn
+            ? `Registered "${uName.trim()}" with username "@${cleanUsername}".`
+            : `تم تسجيل المستخدم "${uName.trim()}" باسم دخول "@${cleanUsername}" بنجاح.`) + cloudNote
+        );
+      }
+      setShowUserModal(false);
+    } finally {
+      setSavingUser(false);
     }
-    setShowUserModal(false);
   };
 
   const openAddRole = () => {
@@ -1944,13 +1971,18 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={savingUser}
                   data-keep-white="true"
-                  className="btn-accent px-5 py-2 text-xs font-bold rounded-xl shadow flex items-center gap-1.5"
+                  className="btn-accent px-5 py-2 text-xs font-bold rounded-xl shadow flex items-center gap-1.5 disabled:opacity-60"
                   style={{ backgroundColor: accentColor, color: accentText }}
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>
-                    {editingUser ? (isEn ? 'Save Changes' : 'حفظ التعديلات') : isEn ? 'Add User' : 'إضافة المستخدم'}
+                    {savingUser
+                      ? isEn ? 'Saving...' : 'جاري الحفظ...'
+                      : editingUser
+                      ? isEn ? 'Save Changes' : 'حفظ التعديلات'
+                      : isEn ? 'Add User' : 'إضافة المستخدم'}
                   </span>
                 </button>
               </div>
@@ -2008,37 +2040,71 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   ? 'The new password takes effect immediately on the login page and clears any reset request.'
                   : 'يتم ربط كلمة المرور الجديدة فوراً بصفحة تسجيل الدخول وتصفية طلب الاستعادة.'}
               </p>
+              {resetPwdError && (
+                <div className="mt-2 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs">
+                  {resetPwdError}
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: borderCol }}>
               <button
-                onClick={() => setResetPwdUser(null)}
-                className="px-3.5 py-2 text-xs rounded-xl border"
+                type="button"
+                disabled={savingPwd}
+                onClick={() => {
+                  setResetPwdUser(null);
+                  setResetPwdError('');
+                }}
+                className="px-3.5 py-2 text-xs rounded-xl border disabled:opacity-50"
                 style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
               >
                 {isEn ? 'Cancel' : 'إلغاء'}
               </button>
               <button
-                onClick={() => {
-                  const cleanPwd = normalizeDigits(newPasswordInput).trim();
-                  onResetPassword(resetPwdUser.id, cleanPwd || '123456');
-                  flash(
-                    'success',
-                    cleanPwd
-                      ? isEn
-                        ? `Password updated for "${resetPwdUser.name}".`
-                        : `تم تحديث كلمة المرور لحساب "${resetPwdUser.name}" وربطها بصفحة الدخول.`
-                      : isEn
-                      ? `Password reset to default (123456) for "${resetPwdUser.name}".`
-                      : `تمت إعادة كلمة مرور "${resetPwdUser.name}" إلى الافتراضي (123456).`
-                  );
-                  setResetPwdUser(null);
-                  setNewPasswordInput('');
+                type="button"
+                disabled={savingPwd}
+                onClick={async () => {
+                  if (savingPwd) return;
+                  setResetPwdError('');
+                  setSavingPwd(true);
+                  try {
+                    const cleanPwd = normalizeDigits(newPasswordInput).trim();
+                    const res = await onResetPassword(resetPwdUser.id, cleanPwd || '123456');
+                    if (res && res.ok === false) {
+                      setResetPwdError(
+                        res.error || (isEn ? 'Failed to update password.' : 'فشل تحديث كلمة المرور.')
+                      );
+                      return;
+                    }
+                    const cloudNote =
+                      res && res.syncedCloud === true
+                        ? isEn ? ' (Synced to cloud)' : ' (وتمت المزامنة سحابياً)'
+                        : res && res.syncedCloud === false
+                        ? isEn ? ' (Saved on this device only)' : ' (حُفظت على هذا الجهاز فقط - اربط Google للمزامنة)'
+                        : '';
+                    flash(
+                      'success',
+                      (cleanPwd
+                        ? isEn
+                          ? `Password updated for "${resetPwdUser.name}".`
+                          : `تم تحديث كلمة المرور لحساب "${resetPwdUser.name}" وربطها بصفحة الدخول.`
+                        : isEn
+                        ? `Password reset to default (123456) for "${resetPwdUser.name}".`
+                        : `تمت إعادة كلمة مرور "${resetPwdUser.name}" إلى الافتراضي (123456).`) + cloudNote
+                    );
+                    setResetPwdUser(null);
+                    setNewPasswordInput('');
+                    setResetPwdError('');
+                  } finally {
+                    setSavingPwd(false);
+                  }
                 }}
                 data-keep-white="true"
-                className="btn-accent px-4 py-2 text-xs font-bold rounded-xl shadow"
+                className="btn-accent px-4 py-2 text-xs font-bold rounded-xl shadow disabled:opacity-60"
                 style={{ backgroundColor: accentColor, color: accentText }}
               >
-                {isEn ? 'Save Password' : 'حفظ كلمة المرور'}
+                {savingPwd
+                  ? isEn ? 'Saving...' : 'جاري الحفظ...'
+                  : isEn ? 'Save Password' : 'حفظ كلمة المرور'}
               </button>
             </div>
           </div>

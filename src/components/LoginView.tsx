@@ -62,35 +62,53 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const normalizeText = (val: string) =>
     normalizeDigits(val).trim().replace(/\s+/g, ' ').toLowerCase();
 
-  const findMatchingUser = (input: string): User | undefined => {
+  const getPasswordTimestamp = (u: User): number => {
+    const t = u.passwordUpdatedAt ? Date.parse(u.passwordUpdatedAt) : NaN;
+    return Number.isFinite(t) ? t : 0;
+  };
+
+  const hasCustomPassword = (u: User): boolean =>
+    Boolean((u.passwordHash && u.passwordHash.length > 0) || (u.password && u.password.length > 0));
+
+  const rankUsers = (list: User[]): User[] =>
+    [...list].sort((a, b) => {
+      const activeDiff = (a.status === 'disabled' ? 1 : 0) - (b.status === 'disabled' ? 1 : 0);
+      if (activeDiff !== 0) return activeDiff;
+      const pwdDiff = (hasCustomPassword(b) ? 1 : 0) - (hasCustomPassword(a) ? 1 : 0);
+      if (pwdDiff !== 0) return pwdDiff;
+      return getPasswordTimestamp(b) - getPasswordTimestamp(a);
+    });
+
+  const findMatchingUsers = (input: string): User[] => {
     const q = normalizeText(input);
-    if (!q) return undefined;
+    if (!q) return [];
 
     // 1. Exact match on email, email prefix, username, or full name
-    const exact = users.find((u) => {
+    const exact = users.filter((u) => {
       const email = normalizeText(u.email || '');
       const emailPrefix = email.split('@')[0] || '';
       const uname = normalizeText(u.username || '');
       const name = normalizeText(u.name || '');
       return email === q || emailPrefix === q || (uname && uname === q) || name === q;
     });
-    if (exact) return exact;
+    if (exact.length > 0) return rankUsers(exact);
 
     // 2. Common founder aliases ("admin", "founder", "kabo", "المؤسس", "مؤسس", "راشد")
     if (q === 'admin' || q === 'founder' || q === 'kabo' || q === 'المؤسس' || q === 'مؤسس' || q === 'راشد') {
-      const founder =
-        users.find((u) => u.role === 'founder' && u.status !== 'disabled') ||
-        users.find((u) => u.role === 'founder');
-      if (founder) return founder;
+      const founders = users.filter((u) => u.role === 'founder');
+      if (founders.length > 0) return rankUsers(founders);
     }
 
     // 3. Partial match on name or email prefix
-    return users.find((u) => {
+    const partial = users.filter((u) => {
       const name = normalizeText(u.name || '');
       const emailPrefix = normalizeText((u.email || '').split('@')[0] || '');
       return (q.length >= 3 && name.includes(q)) || (q.length >= 3 && emailPrefix.includes(q));
     });
+    return rankUsers(partial);
   };
+
+  const findMatchingUser = (input: string): User | undefined => findMatchingUsers(input)[0];
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,7 +123,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
-    const matched = findMatchingUser(cleanUser);
+    const candidates = findMatchingUsers(cleanUser);
+    const matched = candidates[0];
     if (!matched) {
       setError(t.invalidCreds);
       return;
