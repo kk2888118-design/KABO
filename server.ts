@@ -534,6 +534,7 @@ Rules:
       const vite = await createViteServer({
         server: {
           middlewareMode: true,
+          allowedHosts: true,
           hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
         },
         appType: 'spa',

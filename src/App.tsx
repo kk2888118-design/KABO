@@ -1271,13 +1271,27 @@ export default function App() {
     };
     window.addEventListener('storage', handleStorage);
 
-    // 3. Server SSE real-time stream across devices
+    // 3. Server SSE real-time stream across devices (with backoff to avoid rate-limiting)
+    let sseOpen = false;
+    let sseFailCount = 0;
+
     const connect = () => {
       if (closed) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        retryTimer = window.setTimeout(connect, 15000);
+        return;
+      }
       try {
         es = new EventSource('/api/siren/stream');
 
+        es.onopen = () => {
+          sseOpen = true;
+          sseFailCount = 0;
+        };
+
         es.addEventListener('init', (evt) => {
+          sseOpen = true;
+          sseFailCount = 0;
           try {
             const payload = JSON.parse((evt as MessageEvent).data);
             if (payload.activeSiren) {
@@ -1309,26 +1323,33 @@ export default function App() {
         });
 
         es.onerror = () => {
+          sseOpen = false;
+          sseFailCount += 1;
           if (es) {
             es.close();
             es = null;
           }
-          if (!closed) {
-            retryTimer = window.setTimeout(connect, 6000);
+          if (!closed && sseFailCount <= 5) {
+            const backoffMs = Math.min(60000, 10000 * Math.pow(2, sseFailCount - 1));
+            retryTimer = window.setTimeout(connect, backoffMs);
           }
         };
       } catch {
-        if (!closed) {
-          retryTimer = window.setTimeout(connect, 6000);
+        sseOpen = false;
+        sseFailCount += 1;
+        if (!closed && sseFailCount <= 5) {
+          const backoffMs = Math.min(60000, 10000 * Math.pow(2, sseFailCount - 1));
+          retryTimer = window.setTimeout(connect, backoffMs);
         }
       }
     };
 
     connect();
 
-    // 4. Lightweight polling fallback in case SSE is interrupted by mobile sleep/proxy
+    // 4. Gentle polling fallback only when SSE is disconnected and tab is visible
     const pollTimer = window.setInterval(() => {
-      if (closed) return;
+      if (closed || sseOpen) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetch('/api/siren/current')
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -1345,7 +1366,7 @@ export default function App() {
           }
         })
         .catch(() => undefined);
-    }, 8000);
+    }, 30000);
 
     return () => {
       closed = true;

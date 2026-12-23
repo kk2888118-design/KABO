@@ -37,7 +37,9 @@ import {
   saveLibraryFileBlob,
 } from '../utils/libraryFilesDb';
 import { registerBackHandler } from '../utils/backButtonManager';
-import { PdfBookCanvasReader } from './PdfBookCanvasReader';
+const PdfBookCanvasReader = React.lazy(() =>
+  import('./PdfBookCanvasReader').then((m) => ({ default: m.PdfBookCanvasReader }))
+);
 import { ThemeOption } from './SettingsView';
 
 interface PublicLibraryViewProps {
@@ -2216,16 +2218,27 @@ export const PublicLibraryView: React.FC<PublicLibraryViewProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <PdfBookCanvasReader
-                    blob={pdfBlobData}
-                    fileName={readingItem.fileName || `${readingItem.title}.pdf`}
-                    title={readingItem.title}
-                    accentColor={activeTheme.accent}
-                    accentText={activeTheme.accentText}
-                    onDownload={() => void handleDownloadLibraryItem(readingItem)}
-                    externalFallbackUrl={pdfBlobUrl}
-                    isEn={isEn}
-                  />
+                  <React.Suspense
+                    fallback={
+                      <div className="flex-1 min-h-[360px] flex flex-col items-center justify-center gap-2" style={{ color: readerStyles.muted }}>
+                        <Loader2 className="w-7 h-7 animate-spin" style={{ color: readerStyles.accent }} />
+                        <span className="text-xs font-semibold">
+                          {isEn ? 'Loading PDF reader...' : 'جاري تحميل قارئ PDF...'}
+                        </span>
+                      </div>
+                    }
+                  >
+                    <PdfBookCanvasReader
+                      blob={pdfBlobData}
+                      fileName={readingItem.fileName || `${readingItem.title}.pdf`}
+                      title={readingItem.title}
+                      accentColor={activeTheme.accent}
+                      accentText={activeTheme.accentText}
+                      onDownload={() => void handleDownloadLibraryItem(readingItem)}
+                      externalFallbackUrl={pdfBlobUrl}
+                      isEn={isEn}
+                    />
+                  </React.Suspense>
                 )}
               </div>
             ) : (
