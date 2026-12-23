@@ -1,97 +1,8 @@
 import { Department, User, MeterReading, PlantAlert } from './types';
 
 export const INITIAL_USERS: User[] = [
-  // Founders (2)
-  { id: 'f1', name: 'الشيخ راشد الكابو', email: 'rashid@rokabo.com', role: 'founder', title: 'رئيس مجلس الإدارة والمؤسس', phone: '+966 50 000 0001' },
-  { id: 'f2', name: 'م. سلطان الكابو', email: 'sultan@rokabo.com', role: 'founder', title: 'المؤسس الشريك والمستشار الأعلى', phone: '+966 50 000 0002' },
-
-  // Managers (3)
-  { id: 'm1', name: 'م. خالد العنزي', email: 'khaled.m@rokabo.com', role: 'manager', title: 'مدير عمليات المحطة والإنتاج', phone: '+966 55 111 2222' },
-  { id: 'm2', name: 'م. سارة القحطاني', email: 'sara.q@rokabo.com', role: 'manager', title: 'مدير الصيانة والجودة الفنية', phone: '+966 55 222 3333' },
-  { id: 'm3', name: 'أ. فيصل الشمري', email: 'faisal.s@rokabo.com', role: 'manager', title: 'مدير الإدارة المالية والموارد البشرية', phone: '+966 55 333 4444' },
-
-  // General Supervisors (3)
-  { id: 'sup-gen1', name: 'م. تركي الدوسري', email: 'turki@rokabo.com', role: 'supervisor', title: 'رئيس مشرفي المناوبات (الفترة الصباحية)', phone: '+966 56 111 1111' },
-  { id: 'sup-gen2', name: 'م. نايف العتيبي', email: 'nayef@rokabo.com', role: 'supervisor', title: 'رئيس مشرفي المناوبات (الفترة المسائية)', phone: '+966 56 222 2222' },
-  { id: 'sup-gen3', name: 'م. جابر الحربي', email: 'jaber@rokabo.com', role: 'supervisor', title: 'رئيس مهندسي الصيانة والموثوقية', phone: '+966 56 333 3333' },
-
-  // Departments Staff (Supervisor + 4 members for each of the 11 departments)
-  // 1. Chemical & Samry
-  { id: 'u-chem-sup', name: 'م. سعيد الغامدي', email: 'saeed.chem@rokabo.com', role: 'supervisor', departmentId: 'chem', title: 'مشرف قسم الكيمكال والسامري' },
-  { id: 'u-chem-1', name: 'عمر باصبرين', email: 'omar.c1@rokabo.com', role: 'member', departmentId: 'chem', title: 'فني تحضير كيماويات' },
-  { id: 'u-chem-2', name: 'سامي الشهري', email: 'sami.c2@rokabo.com', role: 'member', departmentId: 'chem', title: 'فني قياس جرعات (Dosing)' },
-  { id: 'u-chem-3', name: 'حسن العمري', email: 'hassan.c3@rokabo.com', role: 'member', departmentId: 'chem', title: 'اختصاصي مختبر مياه' },
-  { id: 'u-chem-4', name: 'بدر الزهراني', email: 'badr.c4@rokabo.com', role: 'member', departmentId: 'chem', title: 'فني معالجة سامري' },
-
-  // 2. MMF (5 units)
-  { id: 'u-mmf-sup', name: 'م. وليد البلوي', email: 'waleed.mmf@rokabo.com', role: 'supervisor', departmentId: 'mmf', title: 'مشرف قسم الفلاتر الرملية MMF' },
-  { id: 'u-mmf-1', name: 'راشد الجهني', email: 'rashed.m1@rokabo.com', role: 'member', departmentId: 'mmf', title: 'فني تشغيل MMF وحدة 1-3' },
-  { id: 'u-mmf-2', name: 'سلطان المرواني', email: 'sultan.m2@rokabo.com', role: 'member', departmentId: 'mmf', title: 'فني تشغيل MMF وحدة 4-5' },
-  { id: 'u-mmf-3', name: 'فهد السبيعي', email: 'fahad.m3@rokabo.com', role: 'member', departmentId: 'mmf', title: 'مسؤول الغسيل العكسي (Backwash)' },
-  { id: 'u-mmf-4', name: 'ماجد القحطاني', email: 'majed.m4@rokabo.com', role: 'member', departmentId: 'mmf', title: 'فني صيانة وسائط الترشيح' },
-
-  // 3. SWRO (7 units)
-  { id: 'u-swro-sup', name: 'م. زياد الصيعري', email: 'ziad.swro@rokabo.com', role: 'supervisor', departmentId: 'swro', title: 'مشرف قسم التناضح العكسي لمياه البحر SWRO' },
-  { id: 'u-swro-1', name: 'حسام باوزير', email: 'hussam.s1@rokabo.com', role: 'member', departmentId: 'swro', title: 'مهندس مناوبة SWRO 1-3' },
-  { id: 'u-swro-2', name: 'أيمن الكثيري', email: 'ayman.s2@rokabo.com', role: 'member', departmentId: 'swro', title: 'مهندس مناوبة SWRO 4-7' },
-  { id: 'u-swro-3', name: 'عبدالله التميمي', email: 'abdullah.s3@rokabo.com', role: 'member', departmentId: 'swro', title: 'فني ضواغط الضغط العالي HPP' },
-  { id: 'u-swro-4', name: 'مرعي القحطاني', email: 'marhi.s4@rokabo.com', role: 'member', departmentId: 'swro', title: 'فني استرجاع الطاقة ERD' },
-
-  // 4. EDI & MB
-  { id: 'u-edi-sup', name: 'م. طلال السلمي', email: 'talal.edi@rokabo.com', role: 'supervisor', departmentId: 'edi', title: 'مشرف قسم EDI والمخلوط MB' },
-  { id: 'u-edi-1', name: 'فراس المالكي', email: 'firas.e1@rokabo.com', role: 'member', departmentId: 'edi', title: 'فني إزالة الأيونات الكهربائية' },
-  { id: 'u-edi-2', name: 'زياد الثبيتي', email: 'ziad.e2@rokabo.com', role: 'member', departmentId: 'edi', title: 'فني الأسرّة المخلوطة Mixed Bed' },
-  { id: 'u-edi-3', name: 'محمد السواط', email: 'mohammed.e3@rokabo.com', role: 'member', departmentId: 'edi', title: 'فني جودة المياه الفائقة الحساسية' },
-  { id: 'u-edi-4', name: 'خالد الحارثي', email: 'khaled.e4@rokabo.com', role: 'member', departmentId: 'edi', title: 'فني تجديد الراتنجات' },
-
-  // 5. BWRO
-  { id: 'u-bwro-sup', name: 'م. ناصر القحطاني', email: 'nasser.bwro@rokabo.com', role: 'supervisor', departmentId: 'bwro', title: 'مشرف قسم المياه قليلة الملوحة BWRO' },
-  { id: 'u-bwro-1', name: 'سالم البركاتي', email: 'salem.b1@rokabo.com', role: 'member', departmentId: 'bwro', title: 'فني تشغيل BWRO' },
-  { id: 'u-bwro-2', name: 'صالح القرني', email: 'saleh.b2@rokabo.com', role: 'member', departmentId: 'bwro', title: 'مراقب ضواغط الآبار والمياه المالحة' },
-  { id: 'u-bwro-3', name: 'راكان العتيبي', email: 'rakan.b3@rokabo.com', role: 'member', departmentId: 'bwro', title: 'فني قياس التوصيلية والمحتوى الملحي' },
-  { id: 'u-bwro-4', name: 'تركي المالكي', email: 'turki.b4@rokabo.com', role: 'member', departmentId: 'bwro', title: 'فني غسيل membranes' },
-
-  // 6. HR
-  { id: 'u-hr-sup', name: 'أ. ماجد النفيعي', email: 'majed.hr@rokabo.com', role: 'supervisor', departmentId: 'hr', title: 'رئيس قسم الموارد البشرية وشؤون الموظفين' },
-  { id: 'u-hr-1', name: 'ريان الزهراني', email: 'rayan.h1@rokabo.com', role: 'member', departmentId: 'hr', title: 'مسؤول الحضور والانصراف' },
-  { id: 'u-hr-2', name: 'فهد العتيبي', email: 'fahad.h2@rokabo.com', role: 'member', departmentId: 'hr', title: 'مختص الرواتب والبدلات' },
-  { id: 'u-hr-3', name: 'ثامر القحطاني', email: 'thamer.h3@rokabo.com', role: 'member', departmentId: 'hr', title: 'مسؤول التدريب والسلامة المهنية' },
-  { id: 'u-hr-4', name: 'عاصم الشمراني', email: 'asim.h4@rokabo.com', role: 'member', departmentId: 'hr', title: 'خدمات الموظفين والإقامات' },
-
-  // 7. Design
-  { id: 'u-des-sup', name: 'م. ديمة الشريف', email: 'dima.des@rokabo.com', role: 'supervisor', departmentId: 'design', title: 'رئيس قسم التصميم والهندسة' },
-  { id: 'u-des-1', name: 'روان بصراوي', email: 'rawan.d1@rokabo.com', role: 'member', departmentId: 'design', title: 'مهندسة تصميم ومخططات P&ID' },
-  { id: 'u-des-2', name: 'أحمد الصبان', email: 'ahmed.d2@rokabo.com', role: 'member', departmentId: 'design', title: 'مهندس محاكاة هيدروليكية' },
-  { id: 'u-des-3', name: 'لمى الغامدي', email: 'lama.d3@rokabo.com', role: 'member', departmentId: 'design', title: 'مصممة أنظمة تحكم AutoCad/Revit' },
-  { id: 'u-des-4', name: 'بسام الحربي', email: 'bassam.d4@rokabo.com', role: 'member', departmentId: 'design', title: 'مهندس تطوير عمليات التحلية' },
-
-  // 8. Finance
-  { id: 'u-fin-sup', name: 'أ. عبدالمحسن العمري', email: 'mohsen.fin@rokabo.com', role: 'supervisor', departmentId: 'finance', title: 'المدير المالي والمحاسبي' },
-  { id: 'u-fin-1', name: 'بندر المالكي', email: 'bandar.f1@rokabo.com', role: 'member', departmentId: 'finance', title: 'محاسب إيرادات ومشتريات' },
-  { id: 'u-fin-2', name: 'سلطان القرني', email: 'sultan.f2@rokabo.com', role: 'member', departmentId: 'finance', title: 'مراقب التكاليف التشغيلية' },
-  { id: 'u-fin-3', name: 'مهند الشهري', email: 'mohanad.f3@rokabo.com', role: 'member', departmentId: 'finance', title: 'مسؤول الفوترة والعقود' },
-  { id: 'u-fin-4', name: 'نايف السلمي', email: 'nayef.f4@rokabo.com', role: 'member', departmentId: 'finance', title: 'محاسب عام الصندوق' },
-
-  // 9. Warehouse
-  { id: 'u-wh-sup', name: 'أ. حامد الجهني', email: 'hamed.wh@rokabo.com', role: 'supervisor', departmentId: 'warehouse', title: 'رئيس قسم المستودعات وقطع الغيار' },
-  { id: 'u-wh-1', name: 'مصلح العتيبي', email: 'musleh.w1@rokabo.com', role: 'member', departmentId: 'warehouse', title: 'أمين مستودع المواد الكيميائية' },
-  { id: 'u-wh-2', name: 'خلف الشمري', email: 'khalaf.w2@rokabo.com', role: 'member', departmentId: 'warehouse', title: 'مسؤول قطع الغيار والمضخات' },
-  { id: 'u-wh-3', name: 'عيسى الدوسري', email: 'issa.w3@rokabo.com', role: 'member', departmentId: 'warehouse', title: 'مسؤول الجرد والمخزون الاستراتيجي' },
-  { id: 'u-wh-4', name: 'يوسف الحربي', email: 'youssef.w4@rokabo.com', role: 'member', departmentId: 'warehouse', title: 'فني استلام وتوصيل الطلبات' },
-
-  // 10. Maintenance
-  { id: 'u-maint-sup', name: 'م. سامر البقمي', email: 'samer.maint@rokabo.com', role: 'supervisor', departmentId: 'maintenance', title: 'رئيس قسم الصيانة الميكانيكية' },
-  { id: 'u-maint-1', name: 'زياد السبيعي', email: 'ziad.m1@rokabo.com', role: 'member', departmentId: 'maintenance', title: 'فني صيانة المضخات والعقيدات' },
-  { id: 'u-maint-2', name: 'عادل القحطاني', email: 'adel.m2@rokabo.com', role: 'member', departmentId: 'maintenance', title: 'فني صيانة الصمامات والأنابيب' },
-  { id: 'u-maint-3', name: 'سعد الدوسري', email: 'saad.m3@rokabo.com', role: 'member', departmentId: 'maintenance', title: 'فني ورشة الخراطيم واللحام' },
-  { id: 'u-maint-4', name: 'محمود الصبحي', email: 'mahmoud.m4@rokabo.com', role: 'member', departmentId: 'maintenance', title: 'مسؤول الصيانة الوقائية المبرمجة' },
-
-  // 11. Electrical
-  { id: 'u-elec-sup', name: 'م. فواز العنزي', email: 'fawaz.elec@rokabo.com', role: 'supervisor', departmentId: 'electrical', title: 'رئيس قسم الكهرباء وأنظمة التحكم' },
-  { id: 'u-elec-1', name: 'مازن الحربي', email: 'mazen.e1@rokabo.com', role: 'member', departmentId: 'electrical', title: 'فني محولات ولوحات الجهد العالي' },
-  { id: 'u-elec-2', name: 'هاني المطيري', email: 'hani.e2@rokabo.com', role: 'member', departmentId: 'electrical', title: 'فني محركات VFD والإنفرترات' },
-  { id: 'u-elec-3', name: 'باسم القحطاني', email: 'basem.e3@rokabo.com', role: 'member', departmentId: 'electrical', title: 'مهندس أنظمة PLC و SCADA' },
-  { id: 'u-elec-4', name: 'نواف العتيبي', email: 'nawaf.e4@rokabo.com', role: 'member', departmentId: 'electrical', title: 'فني المولدات الاحتياطية والطاقة' },
+  // Founder (1)
+  { id: 'f1', name: 'KABO', username: 'kabo', email: 'kabo@rokabo.com', role: 'founder', title: 'رئيس مجلس الإدارة والمؤسس', phone: '+966 50 000 0001' },
 ];
 
 export const INITIAL_DEPARTMENTS: Department[] = [
@@ -102,8 +13,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Filter',
     description: 'تصفية المياه الابتدائية وإزالة العوالق عبر 5 محطات ترشيح متعددة الوسائط',
     unitCount: 5,
-    supervisorId: 'u-mmf-sup',
-    memberIds: ['u-mmf-1', 'u-mmf-2', 'u-mmf-3', 'u-mmf-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'swro',
@@ -112,18 +23,18 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Waves',
     description: 'تحلية مياه البحر عبر 7 محطات ضغط عالي واسترجاع الطاقة ERD',
     unitCount: 7,
-    supervisorId: 'u-swro-sup',
-    memberIds: ['u-swro-1', 'u-swro-2', 'u-swro-3', 'u-swro-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'bwro',
     name: 'قسم المياه قليلة الملوحة BWRO',
-    code: 'BWRO-01',
+    code: 'BWRO-02',
     icon: 'Droplets',
-    description: 'معالجة وتحلية الآبار والمياه قليلة الملوحة',
-    unitCount: 1,
-    supervisorId: 'u-bwro-sup',
-    memberIds: ['u-bwro-1', 'u-bwro-2', 'u-bwro-3', 'u-bwro-4']
+    description: 'معالجة وتحلية الآبار والمياه قليلة الملوحة (وحدتان، كل وحدة تحتوي على 2 Train)',
+    unitCount: 2,
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'edi',
@@ -132,8 +43,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Cpu',
     description: 'إنتاج المياه فائقة النقاوة عبر تقنية EDI والأسرة المخلوطة',
     unitCount: 1,
-    supervisorId: 'u-edi-sup',
-    memberIds: ['u-edi-1', 'u-edi-2', 'u-edi-3', 'u-edi-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'chem',
@@ -142,8 +53,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'FlaskConical',
     description: 'إدارة الكيماويات، المضادات الحيوية، موانع الترسب، والتعقيم والسامري',
     unitCount: 1,
-    supervisorId: 'u-chem-sup',
-    memberIds: ['u-chem-1', 'u-chem-2', 'u-chem-3', 'u-chem-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'hr',
@@ -152,8 +63,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Users',
     description: 'إدارة شؤون الموظفين، الحضور، الرواتب، وجداول المناوبات',
     unitCount: 1,
-    supervisorId: 'u-hr-sup',
-    memberIds: ['u-hr-1', 'u-hr-2', 'u-hr-3', 'u-hr-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'design',
@@ -162,8 +73,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'PenTool',
     description: 'تصميم المخططات الهندسية P&ID، المحاكاة وتطوير العمليات',
     unitCount: 1,
-    supervisorId: 'u-des-sup',
-    memberIds: ['u-des-1', 'u-des-2', 'u-des-3', 'u-des-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'finance',
@@ -172,8 +83,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Receipt',
     description: 'إدارة التكاليف التشغيلية، الإيرادات والميزانيات',
     unitCount: 1,
-    supervisorId: 'u-fin-sup',
-    memberIds: ['u-fin-1', 'u-fin-2', 'u-fin-3', 'u-fin-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'warehouse',
@@ -182,8 +93,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Warehouse',
     description: 'إدارة المخزون الاستراتيجي، الكيماويات وقطع الغيار',
     unitCount: 1,
-    supervisorId: 'u-wh-sup',
-    memberIds: ['u-wh-1', 'u-wh-2', 'u-wh-3', 'u-wh-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'maintenance',
@@ -192,8 +103,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Wrench',
     description: 'الصيانة الوقائية والعلاجية للمضخات، الصمامات وشبكة الأنابيب',
     unitCount: 1,
-    supervisorId: 'u-maint-sup',
-    memberIds: ['u-maint-1', 'u-maint-2', 'u-maint-3', 'u-maint-4']
+    supervisorId: 'f1',
+    memberIds: []
   },
   {
     id: 'electrical',
@@ -202,8 +113,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
     icon: 'Zap',
     description: 'صيانة المحولات، لوحات VFD، محركات الضغط العالي وأنظمة SCADA',
     unitCount: 1,
-    supervisorId: 'u-elec-sup',
-    memberIds: ['u-elec-1', 'u-elec-2', 'u-elec-3', 'u-elec-4']
+    supervisorId: 'f1',
+    memberIds: []
   }
 ];
 

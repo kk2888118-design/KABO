@@ -292,10 +292,14 @@ const PERM_INFO_EN: Record<string, { label: string; description: string }> = {
   'data.approve': { label: 'Approve Reports / Shift', description: 'Sign off and finalize operational reports.' },
   'reports.export': { label: 'Export Data (Excel / PDF)', description: 'Download tables and reports as Excel or PDF.' },
   'inventory.manage': { label: 'Manage Warehouse & Tables', description: 'Design, deploy, or recall tables and stock.' },
-  'settings.manage': { label: 'Manage System Settings', description: 'Change interface themes, styles, and options.' },
+  'settings.view': { label: 'View Settings Page', description: 'Show the Settings page and allow viewing appearance and launcher options.' },
+  'settings.manage': { label: 'Manage System Settings & Launcher', description: 'Change the 50-launcher preset, themes, styles, and options.' },
   'system.backup': { label: 'Backup & Restore', description: 'Create and download system database backups.' },
   'logs.view': { label: 'View Audit Log', description: 'Track who changed or deleted records and when.' },
   'departments.view_all': { label: 'View All Departments', description: 'Access all plant departments instead of assigned ones only.' },
+  'departments.view_own_only': { label: 'View Own Department Only', description: 'Restrict member to their assigned primary department only (overridden by View All Departments).' },
+  'departments.manage': { label: 'Manage Departments (Merge & Rename)', description: 'Rename departments and merge multiple departments while moving readings, tables, alerts, and staff.' },
+  'departments.image': { label: 'Upload & Change Unit Images', description: 'Add, replace, or remove a custom image next to each unit or department name (Founder by default).' },
 };
 
 export function getPermDisplayInfo(
@@ -362,7 +366,7 @@ export const TEXTS = {
     logout: 'خروج',
     logoutTitle: 'تسجيل الخروج',
     mainMenu: 'القائمة الرئيسية',
-    dashboard: 'لوحة التحكم',
+    dashboard: 'الشاشة الرئيسية',
     homePage: 'الصفحة الرئيسية',
     aiAssistant: 'المساعد الذكي',
     reports: 'التقارير والجداول',

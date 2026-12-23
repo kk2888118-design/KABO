@@ -12,6 +12,7 @@ import {
   canAccessAllDepartments,
   getRoleDefinition,
   hasPermission,
+  isOwnDepartmentOnly,
 } from '../utils/permissions';
 import { ThemeOption } from './SettingsView';
 import {
@@ -44,6 +45,9 @@ import {
   EyeOff,
   AtSign,
   Building2,
+  UserPlus,
+  GitMerge,
+  RotateCcw,
 } from 'lucide-react';
 
 interface UserManagementProps {
@@ -61,6 +65,19 @@ interface UserManagementProps {
   onSaveRole: (role: RoleDefinition) => void;
   onDeleteRole: (roleId: string) => void;
   onSwitchUser: (user: User) => void;
+  missingDefaultUsersCount?: number;
+  onRestoreDefaultUsers?: () => number;
+  onUpdateDepartment?: (
+    deptId: string,
+    updates: { name: string; code?: string; description?: string }
+  ) => void;
+  onMergeDepartments?: (
+    sourceIds: string[],
+    targetId: string,
+    newName?: string,
+    newDesc?: string
+  ) => void;
+  onRestoreDefaultDepartments?: () => void;
   activeTheme?: ThemeOption;
   lang?: Lang;
 }
@@ -80,6 +97,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   onSaveRole,
   onDeleteRole,
   onSwitchUser,
+  missingDefaultUsersCount = 0,
+  onRestoreDefaultUsers,
+  onUpdateDepartment,
+  onMergeDepartments,
+  onRestoreDefaultDepartments,
   activeTheme,
   lang = 'ar',
 }) => {
@@ -107,17 +129,33 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const canRolesView = can('roles.view');
   const canRolesManage = can('roles.manage');
   const canLogsView = can('logs.view');
+  const canDeptsManage = can('departments.manage');
 
-  const initialTab: 'users' | 'roles' | 'logs' = canUsersView
+  const initialTab: 'users' | 'roles' | 'logs' | 'departments' = canUsersView
     ? 'users'
     : canRolesView
     ? 'roles'
+    : canDeptsManage
+    ? 'departments'
     : 'logs';
-  const [activeTab, setActiveTab] = useState<'users' | 'roles' | 'logs'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'users' | 'roles' | 'logs' | 'departments'>(initialTab);
+
+  // Department Rename & Merge local state
+  const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
+  const [deptNameDraft, setDeptNameDraft] = useState('');
+  const [deptCodeDraft, setDeptCodeDraft] = useState('');
+  const [deptDescDraft, setDeptDescDraft] = useState('');
+  const [mergeSourceIds, setMergeSourceIds] = useState<string[]>([]);
+  const [mergeTargetId, setMergeTargetId] = useState<string>('');
+  const [mergeNewName, setMergeNewName] = useState('');
+  const [mergeNewDesc, setMergeNewDesc] = useState('');
+  const [confirmMerge, setConfirmMerge] = useState(false);
+  const [confirmRestoreDepts, setConfirmRestoreDepts] = useState(false);
 
   // Filters
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [deptFilter, setDeptFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
   const [logSearch, setLogSearch] = useState('');
   const [logCategory, setLogCategory] = useState<string>('all');
@@ -250,12 +288,21 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
     const cleanPwd = normalizeDigits(uPassword).trim();
 
-    const finalAllowedDepts =
-      uAllowedDepts.length > 0
-        ? Array.from(new Set(uAllowedDepts))
-        : uDeptId
+    const selectedRoleForSave = getRoleDefinition(uRole, roles);
+    const roleRestrictsToOwn =
+      uRole !== 'founder' &&
+      !selectedRoleForSave?.permissions.includes('departments.view_all') &&
+      Boolean(selectedRoleForSave?.permissions.includes('departments.view_own_only'));
+
+    const finalAllowedDepts = roleRestrictsToOwn
+      ? uDeptId
         ? [uDeptId]
-        : [];
+        : uAllowedDepts.slice(0, 1)
+      : uAllowedDepts.length > 0
+      ? Array.from(new Set(uAllowedDepts))
+      : uDeptId
+      ? [uDeptId]
+      : [];
 
     if (editingUser) {
       onUpdateUser({
@@ -374,6 +421,19 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     return users.filter((u) => {
       const st = u.status || 'active';
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (deptFilter !== 'all') {
+        if (deptFilter === 'none') {
+          const hasAny =
+            Boolean(u.departmentId) ||
+            (Array.isArray(u.allowedDepartmentIds) && u.allowedDepartmentIds.length > 0);
+          if (hasAny) return false;
+        } else {
+          const matchesPrimary = u.departmentId === deptFilter;
+          const matchesAllowed =
+            Array.isArray(u.allowedDepartmentIds) && u.allowedDepartmentIds.includes(deptFilter);
+          if (!matchesPrimary && !matchesAllowed) return false;
+        }
+      }
       if (statusFilter !== 'all' && st !== statusFilter) return false;
       if (q) {
         const deptName = u.departmentId ? deptMap.get(u.departmentId) || '' : '';
@@ -386,7 +446,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       }
       return true;
     });
-  }, [users, userSearch, roleFilter, statusFilter, deptMap]);
+  }, [users, userSearch, roleFilter, deptFilter, statusFilter, deptMap]);
 
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
@@ -535,6 +595,26 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           </button>
         )}
 
+        {canDeptsManage && (
+          <button
+            onClick={() => setActiveTab('departments')}
+            data-keep-white={activeTab === 'departments' ? 'true' : undefined}
+            className="px-4 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            style={
+              activeTab === 'departments'
+                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+            }
+          >
+            <GitMerge className="w-4 h-4" />
+            <span>
+              {isEn
+                ? `Departments (${departments.length})`
+                : `الأقسام: تعديل / دمج (${departments.length})`}
+            </span>
+          </button>
+        )}
+
         {canLogsView && (
           <button
             onClick={() => setActiveTab('logs')}
@@ -553,19 +633,19 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       </div>
 
       {/* No Access Fallback */}
-      {!canUsersView && !canRolesView && !canLogsView && (
+      {!canUsersView && !canRolesView && !canLogsView && !canDeptsManage && (
         <div
           className="p-10 rounded-2xl border border-dashed text-center space-y-2"
           style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <Lock className="w-10 h-10 mx-auto opacity-40" style={{ color: accentColor }} />
           <div className="font-bold text-sm" style={{ color: textCol }}>
-            {isEn ? 'No permission to access Users or Roles' : 'ليس لديك صلاحية للوصول إلى إدارة المستخدمين أو الأدوار'}
+            {isEn ? 'No permission to access Users, Roles, or Departments' : 'ليس لديك صلاحية للوصول إلى إدارة المستخدمين أو الأدوار أو الأقسام'}
           </div>
           <p className="text-xs" style={{ color: mutedCol }}>
             {isEn
-              ? 'Ask the Founder or Manager to grant users.view, roles.view, or logs.view.'
-              : 'اطلب من المؤسس أو المدير منحك صلاحية users.view أو roles.view أو logs.view.'}
+              ? 'Ask the Founder or Manager to grant users.view, roles.view, departments.manage, or logs.view.'
+              : 'اطلب من المؤسس أو المدير منحك صلاحية users.view أو roles.view أو departments.manage أو logs.view.'}
           </p>
         </div>
       )}
@@ -607,6 +687,21 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             </select>
 
             <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="rounded-xl px-3 py-1.5 text-xs border focus:outline-none"
+              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+            >
+              <option value="all">{isEn ? 'All Departments' : 'كل الأقسام'}</option>
+              <option value="none">{isEn ? 'General Management' : 'الإدارة العامة'}</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {getDeptDisplayName(d, lang)}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}
               className="rounded-xl px-3 py-1.5 text-xs border focus:outline-none"
@@ -616,6 +711,43 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               <option value="active">{isEn ? 'Active only' : 'نشط فقط'}</option>
               <option value="disabled">{isEn ? 'Disabled / Blocked' : 'معطّل / محظور'}</option>
             </select>
+
+            <div className={`flex items-center gap-2 ${isRtl ? 'mr-auto' : 'ml-auto'}`}>
+              <span className="text-[11px] font-semibold" style={{ color: mutedCol }}>
+                {isEn
+                  ? `${filteredUsers.length} of ${users.length}`
+                  : `${filteredUsers.length} من ${users.length}`}
+              </span>
+              {canUsersCreate && missingDefaultUsersCount > 0 && onRestoreDefaultUsers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const added = onRestoreDefaultUsers();
+                    if (added > 0) {
+                      flash(
+                        'success',
+                        isEn
+                          ? `Added ${added} missing default staff account(s).`
+                          : `تمت إضافة ${added} مستخدم من قائمة طاقم المحطة بنجاح.`
+                      );
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition hover:opacity-90"
+                  style={{
+                    backgroundColor: `${accentColor}18`,
+                    borderColor: `${accentColor}55`,
+                    color: accentColor,
+                  }}
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>
+                    {isEn
+                      ? `Restore Staff (+${missingDefaultUsersCount})`
+                      : `إضافة كل المستخدمين (+${missingDefaultUsersCount})`}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -714,15 +846,21 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
                       {(() => {
                         const seesAll = canAccessAllDepartments(u, roles);
-                        const userAllowedList =
-                          Array.isArray(u.allowedDepartmentIds) && u.allowedDepartmentIds.length > 0
-                            ? u.allowedDepartmentIds
-                            : u.departmentId
+                        const ownOnly = isOwnDepartmentOnly(u, roles);
+                        const userAllowedList = ownOnly
+                          ? u.departmentId
                             ? [u.departmentId]
-                            : [];
+                            : Array.isArray(u.allowedDepartmentIds) && u.allowedDepartmentIds.length > 0
+                            ? [u.allowedDepartmentIds[0]]
+                            : []
+                          : Array.isArray(u.allowedDepartmentIds) && u.allowedDepartmentIds.length > 0
+                          ? u.allowedDepartmentIds
+                          : u.departmentId
+                          ? [u.departmentId]
+                          : [];
                         return (
                           <div className="space-y-1.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
                               <span className="text-[10px] font-semibold">
                                 {isEn ? 'Allowed Depts:' : 'الأقسام المسموحة:'}
@@ -733,6 +871,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                                   style={{ backgroundColor: `${accentColor}20`, borderColor: `${accentColor}55`, color: accentColor }}
                                 >
                                   {isEn ? 'All Departments' : 'جميع الأقسام'}
+                                </span>
+                              )}
+                              {ownOnly && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 font-bold">
+                                  {isEn ? 'Own dept only' : 'قسمه فقط'}
                                 </span>
                               )}
                               {!seesAll && userAllowedList.length === 0 && (
@@ -1114,6 +1257,378 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         </div>
       )}
 
+      {/* TAB 4: DEPARTMENTS (RENAME & MERGE) */}
+      {activeTab === 'departments' && canDeptsManage && (
+        <div className="space-y-4">
+          {/* Merge Departments Card */}
+          <div
+            className="p-4 sm:p-5 rounded-2xl border shadow-lg space-y-4"
+            style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: borderCol }}>
+              <div className="flex items-center gap-2">
+                <GitMerge className="w-5 h-5" style={{ color: accentColor }} />
+                <div>
+                  <h3 className="font-bold text-sm" style={{ color: textCol }}>
+                    {isEn ? 'Merge Departments' : 'دمج الأقسام'}
+                  </h3>
+                  <p className="text-[11px]" style={{ color: mutedCol }}>
+                    {isEn
+                      ? 'Select one or more source departments to merge into a target department. Readings, tables, alerts, and staff move automatically.'
+                      : 'اختر قسماً أو أكثر للدمج داخل القسم المستهدف. تُنقل جميع القراءات والجداول والتنبيهات والأعضاء تلقائياً.'}
+                  </p>
+                </div>
+              </div>
+              {onRestoreDefaultDepartments && (
+                confirmRestoreDepts ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRestoreDefaultDepartments();
+                        setConfirmRestoreDepts(false);
+                        setMergeSourceIds([]);
+                        setMergeTargetId('');
+                        setNotice({
+                          type: 'success',
+                          text: isEn ? 'Default departments restored.' : 'تمت استعادة الأقسام الافتراضية.',
+                        });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-[11px] font-bold"
+                    >
+                      {isEn ? 'Confirm Reset' : 'تأكيد الاستعادة'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRestoreDepts(false)}
+                      className="px-2.5 py-1.5 rounded-lg border text-[11px]"
+                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+                    >
+                      {isEn ? 'Cancel' : 'إلغاء'}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRestoreDepts(true)}
+                    className="px-3 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition hover:opacity-90"
+                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Restore Defaults' : 'استعادة الافتراضي'}</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {(() => {
+              const mergeable = departments.filter((d) => d.id !== 'design');
+              const targetValid = mergeTargetId && mergeable.some((d) => d.id === mergeTargetId);
+              const validSources = mergeSourceIds.filter(
+                (id) => id !== mergeTargetId && mergeable.some((d) => d.id === id)
+              );
+              return (
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-bold mb-1.5" style={{ color: textCol }}>
+                        {isEn ? '1. Select source departments to merge' : '1. اختر الأقسام المراد دمجها (المصدر)'}
+                      </label>
+                      <div
+                        className="p-2.5 rounded-xl border grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto"
+                        style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
+                      >
+                        {mergeable.map((d) => {
+                          const checked = mergeSourceIds.includes(d.id);
+                          const isTarget = d.id === mergeTargetId;
+                          return (
+                            <label
+                              key={d.id}
+                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition ${
+                                isTarget ? 'opacity-40 cursor-not-allowed' : ''
+                              }`}
+                              style={{
+                                backgroundColor: checked ? `${accentColor}1f` : 'transparent',
+                                borderColor: checked ? accentColor : borderCol,
+                                color: textCol,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={isTarget}
+                                checked={checked && !isTarget}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setMergeSourceIds((prev) => [...prev, d.id]);
+                                  } else {
+                                    setMergeSourceIds((prev) => prev.filter((id) => id !== d.id));
+                                  }
+                                  setConfirmMerge(false);
+                                }}
+                                className="accent-cyan-500"
+                              />
+                              <span className="truncate font-semibold">{d.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-bold mb-1.5" style={{ color: textCol }}>
+                          {isEn ? '2. Target department (kept)' : '2. القسم المستهدف (الذي سيبقى ويضم الباقي)'}
+                        </label>
+                        <select
+                          value={mergeTargetId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setMergeTargetId(nextId);
+                            setMergeSourceIds((prev) => prev.filter((id) => id !== nextId));
+                            const found = mergeable.find((d) => d.id === nextId);
+                            setMergeNewName(found?.name || '');
+                            setMergeNewDesc(found?.description || '');
+                            setConfirmMerge(false);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border text-xs font-semibold focus:outline-none"
+                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                        >
+                          <option value="">
+                            {isEn ? 'Choose target department...' : 'اختر القسم المستهدف...'}
+                          </option>
+                          {mergeable.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name} ({d.code})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium mb-1" style={{ color: mutedCol }}>
+                          {isEn ? 'New name after merge (optional)' : 'الاسم الجديد بعد الدمج (اختياري)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={mergeNewName}
+                          onChange={(e) => setMergeNewName(e.target.value)}
+                          placeholder={isEn ? 'Leave as target name or type new name' : 'اتركه كما هو أو اكتب اسم القسم المدمج'}
+                          className="w-full px-3 py-2 rounded-xl border text-xs focus:outline-none"
+                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium mb-1" style={{ color: mutedCol }}>
+                          {isEn ? 'Description after merge (optional)' : 'الوصف بعد الدمج (اختياري)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={mergeNewDesc}
+                          onChange={(e) => setMergeNewDesc(e.target.value)}
+                          placeholder={isEn ? 'Optional description' : 'وصف مختصر للقسم بعد الدمج'}
+                          className="w-full px-3 py-2 rounded-xl border text-xs focus:outline-none"
+                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: borderCol }}>
+                    <span className="text-[11px]" style={{ color: mutedCol }}>
+                      {validSources.length > 0 && targetValid
+                        ? isEn
+                          ? `Ready to merge ${validSources.length} department(s) into "${mergeable.find((d) => d.id === mergeTargetId)?.name}".`
+                          : `جاهز لدمج ${validSources.length} قسم داخل "${mergeable.find((d) => d.id === mergeTargetId)?.name}".`
+                        : isEn
+                        ? 'Select at least 1 source department and 1 target department.'
+                        : 'اختر قسم مصدر واحد على الأقل وقسماً مستهدفاً لإتمام الدمج.'}
+                    </span>
+
+                    {confirmMerge && validSources.length > 0 && targetValid ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onMergeDepartments?.(
+                              validSources,
+                              mergeTargetId,
+                              mergeNewName,
+                              mergeNewDesc
+                            );
+                            setNotice({
+                              type: 'success',
+                              text: isEn
+                                ? 'Departments merged successfully!'
+                                : 'تم دمج الأقسام ونقل جميع البيانات والأعضاء بنجاح!',
+                            });
+                            setMergeSourceIds([]);
+                            setMergeTargetId('');
+                            setMergeNewName('');
+                            setMergeNewDesc('');
+                            setConfirmMerge(false);
+                          }}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition"
+                        >
+                          {isEn ? 'Confirm Merge' : 'تأكيد الدمج النهائي'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmMerge(false)}
+                          className="px-3 py-2 rounded-xl border text-xs"
+                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+                        >
+                          {isEn ? 'Cancel' : 'إلغاء'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!targetValid || validSources.length === 0}
+                        onClick={() => setConfirmMerge(true)}
+                        data-keep-white="true"
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition ${
+                          !targetValid || validSources.length === 0
+                            ? 'opacity-45 cursor-not-allowed'
+                            : 'hover:opacity-90'
+                        }`}
+                        style={{ backgroundColor: accentColor, color: accentText }}
+                      >
+                        <GitMerge className="w-4 h-4" />
+                        <span>{isEn ? 'Merge Selected' : 'دمج الأقسام المحددة'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Rename & Edit Departments List */}
+          <div
+            className="p-4 sm:p-5 rounded-2xl border shadow-lg space-y-3"
+            style={{ backgroundColor: cardBg, borderColor: borderCol }}
+          >
+            <h3 className="font-bold text-sm flex items-center gap-2" style={{ color: textCol }}>
+              <Building2 className="w-4 h-4" style={{ color: accentColor }} />
+              <span>{isEn ? 'Rename & Edit Departments' : 'تعديل أسماء وبيانات الأقسام'}</span>
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {departments.map((dept) => {
+                const isEditing = editingDeptId === dept.id;
+                return (
+                  <div
+                    key={dept.id}
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{ backgroundColor: cardAltBg, borderColor: isEditing ? accentColor : borderCol }}
+                  >
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!deptNameDraft.trim()) return;
+                          onUpdateDepartment?.(dept.id, {
+                            name: deptNameDraft.trim(),
+                            code: deptCodeDraft.trim(),
+                            description: deptDescDraft.trim(),
+                          });
+                          setEditingDeptId(null);
+                          setNotice({
+                            type: 'success',
+                            text: isEn ? 'Department updated.' : 'تم تعديل اسم وبيانات القسم بنجاح.',
+                          });
+                        }}
+                        className="space-y-2"
+                      >
+                        <div className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={deptNameDraft}
+                            onChange={(e) => setDeptNameDraft(e.target.value)}
+                            placeholder={isEn ? 'Department name' : 'اسم القسم'}
+                            className="col-span-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold focus:outline-none"
+                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
+                          />
+                          <input
+                            type="text"
+                            value={deptCodeDraft}
+                            onChange={(e) => setDeptCodeDraft(e.target.value)}
+                            placeholder={isEn ? 'Code' : 'الكود'}
+                            className="px-2.5 py-1.5 rounded-lg border text-xs font-mono focus:outline-none"
+                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={deptDescDraft}
+                          onChange={(e) => setDeptDescDraft(e.target.value)}
+                          placeholder={isEn ? 'Description' : 'الوصف'}
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs focus:outline-none"
+                          style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingDeptId(null)}
+                            className="px-2.5 py-1 rounded-lg border text-[11px]"
+                            style={{ borderColor: borderCol, color: mutedCol }}
+                          >
+                            {isEn ? 'Cancel' : 'إلغاء'}
+                          </button>
+                          <button
+                            type="submit"
+                            data-keep-white="true"
+                            className="px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1"
+                            style={{ backgroundColor: accentColor, color: accentText }}
+                          >
+                            <Save className="w-3 h-3" />
+                            <span>{isEn ? 'Save' : 'حفظ'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-xs" style={{ color: textCol }}>
+                              {dept.name}
+                            </span>
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[9px] font-mono border"
+                              style={{ backgroundColor: `${accentColor}1a`, borderColor: `${accentColor}44`, color: accentColor }}
+                            >
+                              {dept.code}
+                            </span>
+                          </div>
+                          <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: mutedCol }}>
+                            {dept.description}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDeptId(dept.id);
+                            setDeptNameDraft(dept.name);
+                            setDeptCodeDraft(dept.code);
+                            setDeptDescDraft(dept.description);
+                          }}
+                          className="p-1.5 rounded-lg border shrink-0 hover:opacity-90 transition"
+                          style={{ backgroundColor: cardBg, borderColor: borderCol, color: accentColor }}
+                          title={isEn ? 'Edit department' : 'تعديل اسم القسم'}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ADD / EDIT USER MODAL */}
       {showUserModal && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1286,6 +1801,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 const roleGrantsAllDepts =
                   uRole === 'founder' ||
                   Boolean(selectedRoleDef?.permissions.includes('departments.view_all'));
+                const roleRestrictsOwnDeptOnly =
+                  !roleGrantsAllDepts &&
+                  Boolean(selectedRoleDef?.permissions.includes('departments.view_own_only'));
                 return (
                   <div
                     className="p-3 rounded-xl border space-y-2.5"
@@ -1295,12 +1813,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       <label className="flex items-center gap-1.5 text-xs font-bold" style={{ color: textCol }}>
                         <Building2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
                         <span>
-                          {isEn
+                          {roleRestrictsOwnDeptOnly
+                            ? isEn
+                              ? 'Allowed Department (Own department only)'
+                              : 'القسم المسموح به (قسمه الأساسي فقط)'
+                            : isEn
                             ? `Allowed Departments (${uAllowedDepts.length}/${departments.length})`
                             : `الأقسام المسموح للمستخدم برؤيتها (${uAllowedDepts.length}/${departments.length})`}
                         </span>
                       </label>
-                      {!roleGrantsAllDepts && (
+                      {!roleGrantsAllDepts && !roleRestrictsOwnDeptOnly && (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -1330,6 +1852,15 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         {isEn
                           ? 'This role has "View All Departments" permission, so this user automatically sees every department.'
                           : 'هذا الدور يملك صلاحية "رؤية جميع الأقسام"، لذلك يمكن لهذا المستخدم رؤية كل أقسام المحطة تلقائياً.'}
+                      </div>
+                    ) : roleRestrictsOwnDeptOnly ? (
+                      <div
+                        className="text-[11px] px-2.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10"
+                        style={{ color: textCol }}
+                      >
+                        {isEn
+                          ? 'This role has "View Own Department Only" permission. This user can only see their selected primary department above.'
+                          : 'هذا الدور مفعّل عليه صلاحية "رؤية القسم التابع له فقط"، لذلك لن يرى هذا العضو إلا القسم الأساسي المحدد له أعلاه.'}
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">

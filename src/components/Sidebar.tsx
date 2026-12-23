@@ -23,7 +23,9 @@ import {
   ChevronRight,
   Home,
   Lock,
-  X
+  X,
+  BookOpen,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -127,19 +129,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             style={activeView === 'dashboard' ? { backgroundColor: accentColor, color: accentText } : {}}
           >
             <div className="flex items-center gap-2">
-              <LayoutDashboard className="w-4 h-4" style={{ color: activeView === 'dashboard' ? accentText : accentColor }} />
+              <Home className="w-4 h-4" style={{ color: activeView === 'dashboard' ? accentText : accentColor }} />
               <span>{t.dashboard}</span>
-            </div>
-            <NavChevron className="w-3.5 h-3.5 opacity-60" />
-          </button>
-
-          <button
-            onClick={() => onSelectView('dashboard')}
-            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition hover:bg-slate-800/80 text-slate-300"
-          >
-            <div className="flex items-center gap-2">
-              <Home className="w-4 h-4" style={{ color: accentColor }} />
-              <span>{t.homePage}</span>
             </div>
             <NavChevron className="w-3.5 h-3.5 opacity-60" />
           </button>
@@ -201,6 +192,74 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           <button
+            onClick={() => onSelectView('maintenance')}
+            data-keep-white={activeView === 'maintenance' ? 'true' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+              activeView === 'maintenance'
+                ? 'text-white shadow-md'
+                : 'hover:bg-slate-800/80 text-slate-300'
+            }`}
+            style={activeView === 'maintenance' ? { backgroundColor: accentColor, color: accentText } : {}}
+          >
+            <div className="flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-amber-400" />
+              <span>{lang === 'en' ? 'Maintenance & CIP' : 'الصيانة والـ CIP'}</span>
+            </div>
+            <NavChevron className="w-3.5 h-3.5 opacity-60" />
+          </button>
+
+          <button
+            onClick={() => onSelectView('work-orders')}
+            data-keep-white={activeView === 'work-orders' ? 'true' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+              activeView === 'work-orders'
+                ? 'text-white shadow-md'
+                : 'hover:bg-slate-800/80 text-slate-300'
+            }`}
+            style={activeView === 'work-orders' ? { backgroundColor: accentColor, color: accentText } : {}}
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-orange-400" />
+              <span>{lang === 'en' ? 'Fault Tickets' : 'بلاغات الأعطال'}</span>
+            </div>
+            <NavChevron className="w-3.5 h-3.5 opacity-60" />
+          </button>
+
+          <button
+            onClick={() => onSelectView('energy-cost')}
+            data-keep-white={activeView === 'energy-cost' ? 'true' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+              activeView === 'energy-cost'
+                ? 'text-white shadow-md'
+                : 'hover:bg-slate-800/80 text-slate-300'
+            }`}
+            style={activeView === 'energy-cost' ? { backgroundColor: accentColor, color: accentText } : {}}
+          >
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-yellow-400" />
+              <span>{lang === 'en' ? 'Energy & Cost' : 'الطاقة والتكلفة'}</span>
+            </div>
+            <NavChevron className="w-3.5 h-3.5 opacity-60" />
+          </button>
+
+          <button
+            onClick={() => onSelectView('library')}
+            data-keep-white={activeView === 'library' ? 'true' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+              activeView === 'library'
+                ? 'text-white shadow-md'
+                : 'hover:bg-slate-800/80 text-slate-300'
+            }`}
+            style={activeView === 'library' ? { backgroundColor: accentColor, color: accentText } : {}}
+          >
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-sky-400" />
+              <span>{lang === 'en' ? 'Public Library' : 'المكتبة العامة'}</span>
+            </div>
+            <NavChevron className="w-3.5 h-3.5 opacity-60" />
+          </button>
+
+          <button
             onClick={() => onSelectView('users')}
             data-keep-white={activeView === 'users' ? 'true' : undefined}
             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
@@ -214,7 +273,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Users className="w-4 h-4 text-indigo-400" />
               <span>{t.usersPermissions}</span>
             </div>
-            {can('users.view') || can('roles.view') || can('logs.view') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
+            {can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
           </button>
 
           <button
@@ -234,22 +293,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {can('system.backup') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
           </button>
 
-          <button
-            onClick={() => onSelectView('settings')}
-            data-keep-white={activeView === 'settings' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'settings'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'settings' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <SettingsIcon className="w-4 h-4 text-rose-400" />
-              <span>{t.settings}</span>
-            </div>
-            {can('settings.manage') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
-          </button>
+          {(can('settings.view') || can('settings.manage')) && (
+            <button
+              onClick={() => onSelectView('settings')}
+              data-keep-white={activeView === 'settings' ? 'true' : undefined}
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+                activeView === 'settings'
+                  ? 'text-white shadow-md'
+                  : 'hover:bg-slate-800/80 text-slate-300'
+              }`}
+              style={activeView === 'settings' ? { backgroundColor: accentColor, color: accentText } : {}}
+            >
+              <div className="flex items-center gap-2">
+                <SettingsIcon className="w-4 h-4 text-rose-400" />
+                <span>{t.settings}</span>
+              </div>
+              <NavChevron className="w-3.5 h-3.5 opacity-60" />
+            </button>
+          )}
         </div>
 
         {/* Departments list */}
@@ -277,13 +338,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex items-center gap-2 truncate">
                   <div
                     data-keep-white={isActive ? 'true' : undefined}
-                    className="p-1 rounded"
+                    className={`${dept.image ? 'w-8 h-8 overflow-hidden p-0 rounded-lg' : 'p-1 rounded'} shrink-0 flex items-center justify-center`}
                     style={{
                       backgroundColor: isActive ? accentColor : cardAltBg,
                       color: isActive ? accentText : accentColor,
                     }}
                   >
-                    {getDeptIcon(dept.icon)}
+                    {dept.image ? (
+                      <img src={dept.image} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      getDeptIcon(dept.icon)
+                    )}
                   </div>
                   <span className="truncate">{getDeptDisplayName(dept, lang)}</span>
                 </div>

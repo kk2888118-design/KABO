@@ -17,10 +17,14 @@ export type PermissionKey =
   | 'data.approve'
   | 'reports.export'
   | 'inventory.manage'
+  | 'settings.view'
   | 'settings.manage'
   | 'system.backup'
   | 'logs.view'
-  | 'departments.view_all';
+  | 'departments.view_all'
+  | 'departments.view_own_only'
+  | 'departments.manage'
+  | 'departments.image';
 
 export interface RoleDefinition {
   id: string;
@@ -74,6 +78,7 @@ export interface Department {
   name: string;
   code: string;
   icon: string;
+  image?: string;
   description: string;
   unitCount: number; // e.g. 5 for MMF, 7 for SWRO, 1 for others
   supervisorId: string;
@@ -136,6 +141,8 @@ export interface TableColumn {
   name: string;
   type: 'number' | 'text';
   formula?: string;
+  min?: number;
+  max?: number;
   recordedBy?: string;
   recordedAt?: string;
 }
@@ -152,6 +159,7 @@ export interface CustomTable {
   entryMode?: 'columns' | 'rows'; // 'columns': each reading = new row; 'rows': each reading = new time column
   paramColId?: string; // column holding element/parameter names when entryMode === 'rows'
   unitColId?: string; // optional column holding units when entryMode === 'rows'
+  lockStructure?: boolean; // prevents operators from editing structure/parameter definitions
 }
 
 export interface ArchivedTableRecord {
@@ -168,5 +176,120 @@ export interface ArchivedTableRecord {
   approved?: boolean;
   approvedBy?: string;
   approvedAt?: string;
+}
+
+export type ShiftType = 'morning' | 'evening' | 'night';
+
+export interface ShiftHandover {
+  id: string;
+  departmentId: string;
+  shift: ShiftType;
+  fromUser: string;
+  summary: string;
+  openFaults: string;
+  checklistDone: number;
+  checklistTotal: number;
+  status: 'pending' | 'accepted';
+  createdAt: string; // ISO string for local UI
+  acceptedBy?: string;
+  acceptedNote?: string;
+  acceptedAt?: string;
+  ownerId?: string;
+}
+
+export type MaintenanceCategory = 'cip' | 'filter' | 'pump' | 'electrical' | 'calibration';
+
+export interface MaintenanceTask {
+  id: string;
+  title: string;
+  departmentId: string;
+  category: MaintenanceCategory;
+  intervalDays: number;
+  lastDoneAt: string; // YYYY-MM-DD
+  nextDueAt: string; // YYYY-MM-DD
+  sparePartId?: string;
+  sparePartQty?: number;
+  notes: string;
+  lastCompletedBy?: string;
+  ownerId?: string;
+}
+
+export type InventoryCategory =
+  | 'filters'
+  | 'chemicals'
+  | 'membranes'
+  | 'mechanical'
+  | 'electrical'
+  | 'other';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: InventoryCategory;
+  quantity: number;
+  minQuantity: number;
+  unit: string;
+  location?: string;
+  ownerId?: string;
+}
+
+export type MetricKey = 'tds' | 'pressure' | 'flow' | 'temperature' | 'power' | 'ph';
+
+export interface MetricThreshold {
+  min?: number;
+  max?: number;
+}
+
+export type DepartmentThresholds = Record<string, Partial<Record<MetricKey, MetricThreshold>>>;
+
+export type WorkOrderSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type WorkOrderStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface WorkOrder {
+  id: string;
+  departmentId: string;
+  unitIndex?: number;
+  title: string;
+  description: string;
+  severity: WorkOrderSeverity;
+  status: WorkOrderStatus;
+  reportedBy: string;
+  assignedTo?: string;
+  imageDataUrl?: string;
+  createdAt: string;
+  startedAt?: string;
+  resolvedAt?: string;
+  resolutionNotes?: string;
+}
+
+export type LibraryItemType = 'book' | 'post';
+
+export interface LibraryItem {
+  id: string;
+  type: LibraryItemType;
+  title: string;
+  author: string;
+  category: string;
+  summary: string;
+  content: string;
+  coverColor: string;
+  readMinutes: number;
+  pages?: number;
+  externalUrl?: string;
+  fileStorageKey?: string;
+  fileName?: string;
+  fileMimeType?: string;
+  fileSizeBytes?: number;
+  tags: string[];
+  createdAt: string;
+  bookmarked?: boolean;
+}
+
+export interface EnergyCostConfig {
+  electricityTariff: number; // cost per kWh
+  chemicalCostPerM3: number; // chemical cost per m3 produced
+  laborCostPerM3: number; // ops & labor cost per m3
+  currency: string; // e.g., 'ريال' or 'USD' or 'EGP'
+  targetSec: number; // target kWh/m3
 }
 

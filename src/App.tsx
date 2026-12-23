@@ -13,7 +13,51 @@ import {
   BrandingConfig,
   SirenBroadcast,
   SirenSeverity,
+  ShiftHandover,
+  MaintenanceTask,
+  InventoryItem,
+  DepartmentThresholds,
+  MetricKey,
+  MetricThreshold,
+  WorkOrder,
+  LibraryItem,
+  EnergyCostConfig,
 } from './types';
+import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
+import {
+  isFirebaseAdmin,
+  pullCloudWorkspace,
+  pushAlert,
+  pushDepartment,
+  pushDepartmentImage,
+  pushHandoverAccept,
+  pushHandoverCreate,
+  pushInventoryItem,
+  pushMaintenanceTask,
+  pushPlantMeta,
+  pushReading,
+  removeInventoryItem,
+  removeMaintenanceTask,
+} from './services/cloudSync';
+import { evaluateReadingThresholds } from './utils/thresholds';
+import { INITIAL_INVENTORY_ITEMS, INITIAL_MAINTENANCE_TASKS } from './utils/plantDefaults';
+import { DEFAULT_ENERGY_CONFIG, INITIAL_LIBRARY_ITEMS } from './utils/libraryDefaults';
+import { deleteLibraryFileBlob } from './utils/libraryFilesDb';
+import {
+  consumeProgrammaticPop,
+  handleTopBackAction,
+  hasActiveBackHandlers,
+  registerBackHandler,
+} from './utils/backButtonManager';
+import { CloudSyncBar } from './components/CloudSyncBar';
+import { MaintenanceCipView } from './components/MaintenanceCipView';
+import { PublicLibraryView } from './components/PublicLibraryView';
+import { WorkOrdersView } from './components/WorkOrdersView';
+import { EnergyCostView } from './components/EnergyCostView';
+import { QrCenterModal } from './components/QrCenterModal';
+import { WhatsAppSummaryModal } from './components/WhatsAppSummaryModal';
+import { FloatingAiWidget } from './components/FloatingAiWidget';
 import { getOperationalDayKey, playAlertSound, resolveTableEntryConfig, stopSirenSound, unlockAudio } from './utils/plantUtils';
 import {
   DEFAULT_ROLES,
@@ -23,6 +67,7 @@ import {
   getUserPermissions,
   hasPermission,
 } from './utils/permissions';
+import { LauncherLayoutId } from './components/LauncherEncyclopedia';
 import { DEFAULT_BRANDING, Lang, getDeptDisplayName, getLocale } from './utils/i18n';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -38,7 +83,7 @@ import { LoginView } from './components/LoginView';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import { SirenOverlay } from './components/SirenOverlay';
 import { SirenBroadcastModal } from './components/SirenBroadcastModal';
-import { AlertTriangle, Bell, Lock, Siren, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Bell, Lock, Search, Siren, Users, Volume2, X } from 'lucide-react';
 
 function safeLoadArray<T>(key: string, fallback: T[]): T[] {
   try {
@@ -69,6 +114,8 @@ function sanitizeCustomTables(raw: unknown): CustomTable[] {
                 name,
                 type,
                 ...(c.formula ? { formula: String(c.formula) } : {}),
+                ...(typeof c.min === 'number' && Number.isFinite(c.min) ? { min: c.min } : {}),
+                ...(typeof c.max === 'number' && Number.isFinite(c.max) ? { max: c.max } : {}),
                 ...(c.recordedBy ? { recordedBy: String(c.recordedBy) } : {}),
                 ...(c.recordedAt ? { recordedAt: String(c.recordedAt) } : {}),
               };
@@ -102,17 +149,43 @@ function sanitizeCustomTables(raw: unknown): CustomTable[] {
         ...(typeof tbl.unitColId === 'string' && tbl.unitColId.trim()
           ? { unitColId: tbl.unitColId.trim() }
           : {}),
+        ...(typeof tbl.lockStructure === 'boolean' ? { lockStructure: tbl.lockStructure } : {}),
       };
     });
 }
 
 export default function App() {
-  const [departments] = useState<Department[]>(INITIAL_DEPARTMENTS);
-  const [users, setUsers] = useState<User[]>(() => {
-    const loaded = safeLoadArray<User>('ro_kabo_users', INITIAL_USERS).filter(
-      (u) => typeof u.id === 'string' && typeof u.name === 'string'
+  const [departments, setDepartments] = useState<Department[]>(() => {
+    const loaded = safeLoadArray<Department>('ro_kabo_departments', INITIAL_DEPARTMENTS).filter(
+      (d) => typeof d.id === 'string' && typeof d.name === 'string'
     );
-    return loaded.length > 0 ? loaded : INITIAL_USERS;
+    const list = loaded.length > 0 ? loaded : INITIAL_DEPARTMENTS;
+    try {
+      if (localStorage.getItem('ro_kabo_only_founder_v1') !== '1') {
+        return list.map((d) => ({ ...d, supervisorId: 'f1', memberIds: [] }));
+      }
+    } catch {
+      // ignore
+    }
+    return list;
+  });
+  const [users, setUsers] = useState<User[]>(() => {
+    const kaboUser: User = {
+      id: 'kabo-founder-1',
+      name: 'KABO',
+      username: 'kabo',
+      email: 'kk2888118@gmail.com',
+      role: 'founder',
+      title: 'مدير المحطة والمؤسس',
+      departmentId: 'design',
+      status: 'active',
+    };
+    try {
+      localStorage.setItem('ro_kabo_users', JSON.stringify([kaboUser]));
+    } catch {
+      // ignore
+    }
+    return [kaboUser];
   });
   const [readings, setReadings] = useState<MeterReading[]>(() =>
     safeLoadArray<MeterReading>('ro_kabo_readings', INITIAL_READINGS).filter(r => typeof r.id === 'string' && typeof r.departmentId === 'string')
@@ -142,20 +215,165 @@ export default function App() {
     );
     if (loaded.length === 0) return DEFAULT_ROLES;
     const upgraded = loaded.map((r) => {
-      if ((r.id === 'founder' || r.id === 'manager') && !r.permissions.includes('departments.view_all')) {
-        return { ...r, permissions: [...r.permissions, 'departments.view_all' as PermissionKey] };
+      let nextPerms = r.permissions;
+      if ((r.id === 'founder' || r.id === 'manager') && !nextPerms.includes('departments.view_all')) {
+        nextPerms = [...nextPerms, 'departments.view_all' as PermissionKey];
       }
-      return r;
+      if ((r.id === 'founder' || r.id === 'manager') && !nextPerms.includes('departments.manage')) {
+        nextPerms = [...nextPerms, 'departments.manage' as PermissionKey];
+      }
+      if (r.id === 'founder' && !nextPerms.includes('departments.image')) {
+        nextPerms = [...nextPerms, 'departments.image' as PermissionKey];
+      }
+      if (
+        (r.id === 'founder' || r.id === 'manager' || nextPerms.includes('settings.manage')) &&
+        !nextPerms.includes('settings.view')
+      ) {
+        nextPerms = [...nextPerms, 'settings.view' as PermissionKey];
+      }
+      return nextPerms === r.permissions ? r : { ...r, permissions: nextPerms };
     });
-    const existingIds = new Set(upgraded.map((r) => r.id));
+    const ownDeptMigrated = (() => {
+      try {
+        return localStorage.getItem('ro_kabo_own_dept_perm_v1') === '1';
+      } catch {
+        return false;
+      }
+    })();
+    const finalUpgraded = ownDeptMigrated
+      ? upgraded
+      : upgraded.map((r) => {
+          if (
+            (r.id === 'operator' || r.id === 'technician' || r.id === 'member') &&
+            !r.permissions.includes('departments.view_all') &&
+            !r.permissions.includes('departments.view_own_only')
+          ) {
+            return {
+              ...r,
+              permissions: [...r.permissions, 'departments.view_own_only' as PermissionKey],
+            };
+          }
+          return r;
+        });
+    if (!ownDeptMigrated) {
+      try {
+        localStorage.setItem('ro_kabo_own_dept_perm_v1', '1');
+      } catch {
+        // ignore
+      }
+    }
+    const existingIds = new Set(finalUpgraded.map((r) => r.id));
     const missingDefaults = DEFAULT_ROLES.filter((dr) => !existingIds.has(dr.id));
-    return missingDefaults.length > 0 ? [...upgraded, ...missingDefaults] : upgraded;
+    return missingDefaults.length > 0 ? [...finalUpgraded, ...missingDefaults] : finalUpgraded;
   });
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     safeLoadArray<AuditLogEntry>('ro_kabo_audit_logs', []).filter(
       (l) => typeof l.id === 'string' && typeof l.action === 'string'
     )
   );
+
+  // ---- New Modules State: Shift Handovers, Maintenance/CIP, Inventory, Thresholds ----
+  const [handovers, setHandovers] = useState<ShiftHandover[]>(() =>
+    safeLoadArray<ShiftHandover>('ro_kabo_handovers', [])
+  );
+  const [maintenanceTasks, setMaintenanceTasks] = useState<MaintenanceTask[]>(() =>
+    safeLoadArray<MaintenanceTask>('ro_kabo_maintenance_tasks', INITIAL_MAINTENANCE_TASKS)
+  );
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>(() =>
+    safeLoadArray<InventoryItem>('ro_kabo_inventory_items', INITIAL_INVENTORY_ITEMS)
+  );
+  const [thresholds, setThresholds] = useState<DepartmentThresholds>(() => {
+    try {
+      const raw = localStorage.getItem('ro_kabo_thresholds');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [workOrders, setWorkOrders] = useState<WorkOrder[]>(() =>
+    safeLoadArray<WorkOrder>('ro_kabo_work_orders', [])
+  );
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(() =>
+    safeLoadArray<LibraryItem>('ro_kabo_library_items', INITIAL_LIBRARY_ITEMS)
+  );
+  const [energyConfig, setEnergyConfig] = useState<EnergyCostConfig>(() => {
+    try {
+      const raw = localStorage.getItem('ro_kabo_energy_config');
+      if (!raw) return DEFAULT_ENERGY_CONFIG;
+      return { ...DEFAULT_ENERGY_CONFIG, ...JSON.parse(raw) };
+    } catch {
+      return DEFAULT_ENERGY_CONFIG;
+    }
+  });
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('ro_kabo_ai_enabled');
+      return raw !== null ? raw === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_ai_enabled', String(aiEnabled));
+  }, [aiEnabled]);
+
+  // ---- Firebase Auth & Cloud Sync State ----
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [fbAdmin, setFbAdmin] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      setAuthReady(true);
+      if (user) {
+        const admin = await isFirebaseAdmin(user);
+        setFbAdmin(admin);
+      } else {
+        setFbAdmin(false);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_handovers', JSON.stringify(handovers));
+  }, [handovers]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_maintenance_tasks', JSON.stringify(maintenanceTasks));
+  }, [maintenanceTasks]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_inventory_items', JSON.stringify(inventoryItems));
+  }, [inventoryItems]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_thresholds', JSON.stringify(thresholds));
+  }, [thresholds]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_work_orders', JSON.stringify(workOrders));
+  }, [workOrders]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_library_items', JSON.stringify(libraryItems));
+  }, [libraryItems]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_energy_config', JSON.stringify(energyConfig));
+  }, [energyConfig]);
+
+  useEffect(() => {
+    localStorage.setItem('ro_kabo_departments', JSON.stringify(departments));
+  }, [departments]);
 
   useEffect(() => {
     localStorage.setItem('ro_kabo_users', JSON.stringify(users));
@@ -403,11 +621,38 @@ export default function App() {
     root.style.setProperty('--app-accent-text', activeTheme.accentText);
   }, [activeTheme]);
 
-  // Phone / browser back button support
+  // Phone / browser back button support (restores view + deptId, closes open overlays)
   useEffect(() => {
+    try {
+      if (!window.history.state || !window.history.state.view) {
+        window.history.replaceState({ view: 'dashboard', deptId: undefined }, '');
+      }
+    } catch {
+      // Ignore history API restrictions in sandboxed contexts
+    }
+
     const handlePopState = (e: PopStateEvent) => {
+      if (consumeProgrammaticPop()) {
+        return;
+      }
+
+      if (hasActiveBackHandlers()) {
+        handleTopBackAction();
+        return;
+      }
+
+      setMobileMenuOpen(false);
+      setShowAlertsModal(false);
+      setShowSirenModal(false);
+      setShowQrModal(false);
+      setShowWhatsAppModal(false);
+      setShowUserSwitcherModal(false);
+
       if (e.state && e.state.view) {
         setActiveView(e.state.view);
+        if (e.state.deptId) {
+          setActiveDepartmentId(e.state.deptId);
+        }
       } else {
         setActiveView('dashboard');
       }
@@ -416,12 +661,89 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // Shared Launcher Preset ID (1..50) persisted locally and synced with server when available
+  const [launcherId, setLauncherId] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('ro_kabo_active_launcher_id'));
+      return Number.isInteger(saved) && saved >= 1 && saved <= 50 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/settings/launcher')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const n = Number(data.launcherId);
+        if (Number.isInteger(n) && n >= 1 && n <= 50) {
+          setLauncherId(n);
+          try {
+            localStorage.setItem('ro_kabo_active_launcher_id', String(n));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveLauncherId = (id: number) => {
+    const valid = Math.max(1, Math.min(50, Math.round(id)));
+    setLauncherId(valid);
+    try {
+      localStorage.setItem('ro_kabo_active_launcher_id', String(valid));
+    } catch {
+      // ignore
+    }
+    fetch('/api/settings/launcher', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ launcherId: valid }),
+    }).catch(() => undefined);
+  };
+
+  // Dedicated Encyclopedia Launcher Layout ('preset' uses the 50 presets grid/list style)
+  const [launcherLayout, setLauncherLayout] = useState<LauncherLayoutId>(() => {
+    try {
+      const saved = localStorage.getItem('ro_kabo_launcher_layout');
+      return (saved as LauncherLayoutId) || 'preset';
+    } catch {
+      return 'preset';
+    }
+  });
+
+  const handleSaveLauncherLayout = (layoutId: LauncherLayoutId) => {
+    setLauncherLayout(layoutId);
+    try {
+      localStorage.setItem('ro_kabo_launcher_layout', layoutId);
+    } catch {
+      // ignore
+    }
+  };
+
   // Sound settings & alerts modal
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [showAlertsModal, setShowAlertsModal] = useState<boolean>(false);
   const [showSirenModal, setShowSirenModal] = useState<boolean>(false);
-  const [activeSiren, setActiveSiren] = useState<SirenBroadcast | null>(null);
-  const [sirenHistory, setSirenHistory] = useState<SirenBroadcast[]>([]);
+  const [activeSiren, setActiveSiren] = useState<SirenBroadcast | null>(() => {
+    try {
+      const raw = localStorage.getItem('ro_kabo_active_siren');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.active ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+  const [sirenHistory, setSirenHistory] = useState<SirenBroadcast[]>(() =>
+    safeLoadArray<SirenBroadcast>('ro_kabo_siren_history', [])
+  );
   const [dismissedSirenId, setDismissedSirenId] = useState<string | null>(() => {
     try {
       return localStorage.getItem('ro_kabo_dismissed_siren');
@@ -445,12 +767,101 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to real-time server-authoritative Siren Broadcasts via SSE
+  // Subscribe to real-time Siren Broadcasts via SSE + Polling + Cross-Tab BroadcastChannel/localStorage
   useEffect(() => {
     let es: EventSource | null = null;
     let closed = false;
     let retryTimer: number | null = null;
+    let bc: BroadcastChannel | null = null;
 
+    const applyTriggered = (nextSiren: SirenBroadcast | null, nextHistory?: SirenBroadcast[]) => {
+      setActiveSiren(nextSiren);
+      if (Array.isArray(nextHistory)) {
+        setSirenHistory(nextHistory);
+        try {
+          localStorage.setItem('ro_kabo_siren_history', JSON.stringify(nextHistory.slice(0, 30)));
+        } catch {
+          // ignore
+        }
+      }
+      if (nextSiren) {
+        try {
+          localStorage.setItem('ro_kabo_active_siren', JSON.stringify(nextSiren));
+        } catch {
+          // ignore
+        }
+        setDismissedSirenId((prev) => (prev === nextSiren.id ? prev : null));
+        try {
+          localStorage.removeItem('ro_kabo_dismissed_siren');
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          localStorage.removeItem('ro_kabo_active_siren');
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const applyStopped = (nextHistory?: SirenBroadcast[]) => {
+      stopSirenSound();
+      setActiveSiren(null);
+      try {
+        localStorage.removeItem('ro_kabo_active_siren');
+      } catch {
+        // ignore
+      }
+      if (Array.isArray(nextHistory)) {
+        setSirenHistory(nextHistory);
+        try {
+          localStorage.setItem('ro_kabo_siren_history', JSON.stringify(nextHistory.slice(0, 30)));
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    // 1. Cross-tab BroadcastChannel sync (works even on static Vercel hosting!)
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('ro_kabo_siren');
+        bc.onmessage = (evt) => {
+          const msg = evt.data;
+          if (!msg) return;
+          if (msg.type === 'triggered' && msg.siren) {
+            applyTriggered(msg.siren, msg.history);
+          } else if (msg.type === 'stopped') {
+            applyStopped(msg.history);
+          }
+        };
+      }
+    } catch {
+      // BroadcastChannel unavailable
+    }
+
+    // 2. localStorage storage event fallback across tabs
+    const handleStorage = (evt: StorageEvent) => {
+      if (evt.key === 'ro_kabo_active_siren') {
+        if (!evt.newValue) {
+          stopSirenSound();
+          setActiveSiren(null);
+        } else {
+          try {
+            const parsed = JSON.parse(evt.newValue);
+            if (parsed && parsed.active) {
+              applyTriggered(parsed);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    // 3. Server SSE real-time stream across devices
     const connect = () => {
       if (closed) return;
       try {
@@ -459,8 +870,11 @@ export default function App() {
         es.addEventListener('init', (evt) => {
           try {
             const payload = JSON.parse((evt as MessageEvent).data);
-            setActiveSiren(payload.activeSiren || null);
-            if (Array.isArray(payload.history)) setSirenHistory(payload.history);
+            if (payload.activeSiren) {
+              applyTriggered(payload.activeSiren, payload.history);
+            } else if (Array.isArray(payload.history) && payload.history.length > 0) {
+              setSirenHistory(payload.history);
+            }
           } catch {
             // Ignore malformed payload
           }
@@ -469,17 +883,7 @@ export default function App() {
         es.addEventListener('siren:triggered', (evt) => {
           try {
             const payload = JSON.parse((evt as MessageEvent).data);
-            const nextSiren: SirenBroadcast | null = payload.activeSiren || null;
-            setActiveSiren(nextSiren);
-            if (Array.isArray(payload.history)) setSirenHistory(payload.history);
-            if (nextSiren) {
-              setDismissedSirenId((prev) => (prev === nextSiren.id ? prev : null));
-              try {
-                localStorage.removeItem('ro_kabo_dismissed_siren');
-              } catch {
-                // Ignore storage errors
-              }
-            }
+            applyTriggered(payload.activeSiren || null, payload.history);
           } catch {
             // Ignore malformed payload
           }
@@ -488,12 +892,9 @@ export default function App() {
         es.addEventListener('siren:stopped', (evt) => {
           try {
             const payload = JSON.parse((evt as MessageEvent).data);
-            stopSirenSound();
-            setActiveSiren(null);
-            if (Array.isArray(payload.history)) setSirenHistory(payload.history);
+            applyStopped(payload.history);
           } catch {
-            stopSirenSound();
-            setActiveSiren(null);
+            applyStopped();
           }
         });
 
@@ -503,26 +904,51 @@ export default function App() {
             es = null;
           }
           if (!closed) {
-            retryTimer = window.setTimeout(connect, 4000);
+            retryTimer = window.setTimeout(connect, 6000);
           }
         };
       } catch {
         if (!closed) {
-          retryTimer = window.setTimeout(connect, 4000);
+          retryTimer = window.setTimeout(connect, 6000);
         }
       }
     };
 
     connect();
+
+    // 4. Lightweight polling fallback in case SSE is interrupted by mobile sleep/proxy
+    const pollTimer = window.setInterval(() => {
+      if (closed) return;
+      fetch('/api/siren/current')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || closed) return;
+          if (data.activeSiren && data.activeSiren.active) {
+            setActiveSiren((prev) => {
+              if (prev?.id === data.activeSiren.id) return prev;
+              setDismissedSirenId((d) => (d === data.activeSiren.id ? d : null));
+              return data.activeSiren;
+            });
+          }
+          if (Array.isArray(data.history) && data.history.length > 0) {
+            setSirenHistory(data.history);
+          }
+        })
+        .catch(() => undefined);
+    }, 8000);
+
     return () => {
       closed = true;
+      window.clearInterval(pollTimer);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (es) es.close();
+      if (bc) bc.close();
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
 
   // Keep currentUser synced with live users state
-  const activeUser = users.find((u) => u.id === currentUser.id) || currentUser;
+  const activeUser = users.find((u) => u.id === currentUser.id) || users[0] || currentUser;
   const userPermissions = getUserPermissions(activeUser, roles);
   const can = (perm: PermissionKey) => hasPermission(activeUser, roles, perm);
   const canAccessAllDepts = canAccessAllDepartments(activeUser, roles);
@@ -544,11 +970,35 @@ export default function App() {
   const visibleCustomTables = canAccessAllDepts
     ? customTables
     : customTables.filter((t) => t.targetDepartmentId === 'all' || allowedDeptIds.has(t.targetDepartmentId));
+  const canManageSettings = activeUser.role === 'founder' || can('settings.manage');
+  const canViewSettings = canManageSettings || can('settings.view');
   const canBroadcastSiren =
     activeUser.role === 'founder' ||
     activeUser.role === 'manager' ||
     can('data.approve') ||
     can('settings.manage');
+
+  // Deep-link support for unit QR codes (?dept=...&unit=...)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const deptParam = params.get('dept');
+      if (deptParam && departments.some((d) => d.id === deptParam)) {
+        if (canAccessAllDepts || allowedDeptIds.has(deptParam)) {
+          setActiveDepartmentId(deptParam);
+          setActiveView('department');
+          window.history.replaceState({ view: 'department', deptId: deptParam }, '', window.location.pathname);
+        }
+      }
+    } catch {
+      // Ignore URL parsing errors in restricted environments
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const visibleWorkOrders = canAccessAllDepts
+    ? workOrders
+    : workOrders.filter((w) => allowedDeptIds.has(w.departmentId));
 
   const handleToggleSound = () => {
     setSoundEnabled((prev) => {
@@ -563,8 +1013,44 @@ export default function App() {
   };
 
   const handleTriggerSiren = async (message: string, severity: SirenSeverity): Promise<boolean> => {
+    void unlockAudio();
+
+    const localSiren: SirenBroadcast = {
+      id: `siren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      message: message.trim().slice(0, 600),
+      severity,
+      senderName: activeUser.name,
+      senderRole: activeUser.role,
+      senderId: activeUser.id,
+      triggeredAt: new Date().toISOString(),
+      active: true,
+    };
+
+    // Immediately show locally & broadcast across open tabs (works on static Vercel AND Express!)
+    const nextHistory = [localSiren, ...sirenHistory].slice(0, 30);
+    setActiveSiren(localSiren);
+    setSirenHistory(nextHistory);
+    setDismissedSirenId(null);
     try {
-      await unlockAudio();
+      localStorage.setItem('ro_kabo_active_siren', JSON.stringify(localSiren));
+      localStorage.setItem('ro_kabo_siren_history', JSON.stringify(nextHistory));
+      localStorage.removeItem('ro_kabo_dismissed_siren');
+    } catch {
+      // Ignore storage error
+    }
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('ro_kabo_siren');
+        bc.postMessage({ type: 'triggered', siren: localSiren, history: nextHistory });
+        bc.close();
+      }
+    } catch {
+      // Ignore BroadcastChannel error
+    }
+    logAudit('بث سرينة طوارئ', 'system', `[${severity}] ${message.slice(0, 120)}`);
+
+    // Also broadcast to Express SSE backend for all other connected devices (non-blocking fallback)
+    try {
       const res = await fetch('/api/siren/trigger', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -576,37 +1062,58 @@ export default function App() {
           senderId: activeUser.id,
         }),
       });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (data.activeSiren) {
-        setActiveSiren(data.activeSiren);
-        setDismissedSirenId(null);
-        try {
-          localStorage.removeItem('ro_kabo_dismissed_siren');
-        } catch {
-          // Ignore storage error
+      if (res.ok) {
+        const data = await res.json();
+        if (data.activeSiren) {
+          setActiveSiren(data.activeSiren);
+          try {
+            localStorage.setItem('ro_kabo_active_siren', JSON.stringify(data.activeSiren));
+          } catch {
+            // ignore
+          }
         }
-        logAudit('بث سرينة طوارئ', 'system', `[${severity}] ${message.slice(0, 120)}`);
       }
-      return true;
     } catch {
-      return false;
+      // Offline / static host fallback already succeeded above!
     }
+    return true;
   };
 
   const handleStopSirenForAll = async () => {
+    stopSirenSound();
+    const stoppedAt = new Date().toISOString();
+    const updatedHistory = sirenHistory.map((h) =>
+      activeSiren && h.id === activeSiren.id
+        ? { ...h, active: false, stoppedBy: activeUser.name, stoppedAt }
+        : h
+    );
+    setActiveSiren(null);
+    setSirenHistory(updatedHistory);
     try {
-      stopSirenSound();
+      localStorage.removeItem('ro_kabo_active_siren');
+      localStorage.setItem('ro_kabo_siren_history', JSON.stringify(updatedHistory.slice(0, 30)));
+    } catch {
+      // ignore
+    }
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('ro_kabo_siren');
+        bc.postMessage({ type: 'stopped', history: updatedHistory });
+        bc.close();
+      }
+    } catch {
+      // ignore
+    }
+    logAudit('إيقاف سرينة الطوارئ', 'system', `تم إيقاف السرينة للجميع بواسطة ${activeUser.name}`);
+
+    try {
       await fetch('/api/siren/stop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stoppedBy: activeUser.name }),
       });
-      setActiveSiren(null);
-      logAudit('إيقاف سرينة الطوارئ', 'system', `تم إيقاف السرينة للجميع بواسطة ${activeUser.name}`);
     } catch {
-      stopSirenSound();
-      setActiveSiren(null);
+      // Static host fallback already stopped locally & across tabs!
     }
   };
 
@@ -650,27 +1157,216 @@ export default function App() {
     }
   };
 
-  // Switch user handler (skips disabled accounts)
+  const [showUserSwitcherModal, setShowUserSwitcherModal] = useState<boolean>(false);
+  const [userSwitchSearch, setUserSwitchSearch] = useState<string>('');
+
+  // Universal phone back button bindings for top-level modals
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    return registerBackHandler(() => setMobileMenuOpen(false));
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!showAlertsModal) return;
+    return registerBackHandler(() => setShowAlertsModal(false));
+  }, [showAlertsModal]);
+
+  useEffect(() => {
+    if (!showSirenModal) return;
+    return registerBackHandler(() => setShowSirenModal(false));
+  }, [showSirenModal]);
+
+  useEffect(() => {
+    if (!showQrModal) return;
+    return registerBackHandler(() => setShowQrModal(false));
+  }, [showQrModal]);
+
+  useEffect(() => {
+    if (!showWhatsAppModal) return;
+    return registerBackHandler(() => setShowWhatsAppModal(false));
+  }, [showWhatsAppModal]);
+
+  useEffect(() => {
+    if (!showUserSwitcherModal) return;
+    return registerBackHandler(() => setShowUserSwitcherModal(false));
+  }, [showUserSwitcherModal]);
+
+  // Open searchable staff switcher modal
   const handleSwitchUser = () => {
-    const activePool = users.filter((u) => (u.status || 'active') === 'active');
-    if (activePool.length === 0) return;
-    const currentIndex = activePool.findIndex((u) => u.id === activeUser.id);
-    const nextIndex = (currentIndex + 1) % activePool.length;
-    const nextUser = activePool[nextIndex];
-    setCurrentUser(nextUser);
-    syncActiveDeptForUser(nextUser);
+    setUserSwitchSearch('');
+    setShowUserSwitcherModal(true);
   };
 
   const navigateTo = (view: string, deptId?: string) => {
-    window.history.pushState({ view, deptId }, '');
+    const isSameView = view === activeView;
+    const isSameDept = view !== 'department' || !deptId || deptId === activeDepartmentId;
+    if (!isSameView || !isSameDept) {
+      try {
+        window.history.pushState({ view, deptId }, '');
+      } catch {
+        // Ignore history API restrictions
+      }
+    }
     setActiveView(view);
     if (deptId) setActiveDepartmentId(deptId);
     setMobileMenuOpen(false);
   };
 
+  const handleUpdateDepartment = (
+    deptId: string,
+    updates: { name: string; code?: string; description?: string }
+  ) => {
+    if (!can('departments.manage')) return;
+    const trimmedName = updates.name.trim();
+    if (!trimmedName) return;
+    const prevDept = departments.find((d) => d.id === deptId);
+    if (!prevDept) return;
+    const nextCode = updates.code !== undefined ? updates.code.trim() || prevDept.code : prevDept.code;
+    const nextDesc =
+      updates.description !== undefined ? updates.description.trim() : prevDept.description;
+
+    setDepartments((prev) =>
+      prev.map((d) =>
+        d.id === deptId ? { ...d, name: trimmedName, code: nextCode, description: nextDesc } : d
+      )
+    );
+    setArchivedTables((prev) =>
+      prev.map((a) => (a.departmentId === deptId ? { ...a, departmentName: trimmedName } : a))
+    );
+    logAudit(
+      'تعديل اسم قسم',
+      'system',
+      `تم تعديل القسم "${prevDept.name}" إلى "${trimmedName}" (${nextCode})`
+    );
+    if (fbUser && fbUser.emailVerified) {
+      void pushDepartment({ ...prevDept, name: trimmedName, code: nextCode, description: nextDesc }).catch(() => {});
+    }
+  };
+
+  const handleUpdateDepartmentImage = (deptId: string, imageDataUrl?: string) => {
+    if (!can('departments.image')) return;
+    const prevDept = departments.find((d) => d.id === deptId);
+    if (!prevDept) return;
+    setDepartments((prev) =>
+      prev.map((d) => (d.id === deptId ? { ...d, image: imageDataUrl || undefined } : d))
+    );
+    logAudit(
+      imageDataUrl ? 'تحديث صورة قسم' : 'إزالة صورة قسم',
+      'system',
+      imageDataUrl
+        ? `تم إضافة/تغيير صورة القسم "${prevDept.name}"`
+        : `تم حذف صورة القسم "${prevDept.name}"`
+    );
+    if (fbUser && fbUser.emailVerified) {
+      void pushDepartmentImage(deptId, imageDataUrl).catch(() => {});
+      void pushDepartment({ ...prevDept, image: imageDataUrl || undefined }).catch(() => {});
+    }
+  };
+
+  const handleMergeDepartments = (
+    sourceIds: string[],
+    targetId: string,
+    newName?: string,
+    newDesc?: string
+  ) => {
+    if (!can('departments.manage')) return;
+    const validSources = sourceIds.filter((id) => id !== targetId && id !== 'design');
+    const targetDept = departments.find((d) => d.id === targetId);
+    if (!targetDept || validSources.length === 0) return;
+
+    const sourceSet = new Set(validSources);
+    const mergedDepts = departments.filter((d) => sourceSet.has(d.id));
+    if (mergedDepts.length === 0) return;
+
+    const finalName = newName && newName.trim() ? newName.trim() : targetDept.name;
+    const finalDesc =
+      newDesc !== undefined && newDesc.trim() ? newDesc.trim() : targetDept.description;
+    const combinedMembers = Array.from(
+      new Set([...(targetDept.memberIds || []), ...mergedDepts.flatMap((d) => d.memberIds || [])])
+    );
+    const addedUnits = mergedDepts.reduce((acc, d) => acc + (d.unitCount || 1), 0);
+
+    setDepartments((prev) =>
+      prev
+        .filter((d) => !sourceSet.has(d.id))
+        .map((d) =>
+          d.id === targetId
+            ? {
+                ...d,
+                name: finalName,
+                description: finalDesc,
+                memberIds: combinedMembers,
+                unitCount: (d.unitCount || 1) + addedUnits,
+              }
+            : d
+        )
+    );
+
+    setReadings((prev) =>
+      prev.map((r) => (sourceSet.has(r.departmentId) ? { ...r, departmentId: targetId } : r))
+    );
+    setAlerts((prev) =>
+      prev.map((a) => (sourceSet.has(a.departmentId) ? { ...a, departmentId: targetId } : a))
+    );
+    setCustomTables((prev) =>
+      prev.map((t) =>
+        sourceSet.has(t.targetDepartmentId) ? { ...t, targetDepartmentId: targetId } : t
+      )
+    );
+    setArchivedTables((prev) =>
+      prev.map((a) =>
+        sourceSet.has(a.departmentId)
+          ? { ...a, departmentId: targetId, departmentName: finalName }
+          : a.departmentId === targetId
+          ? { ...a, departmentName: finalName }
+          : a
+      )
+    );
+
+    setUsers((prev) =>
+      prev.map((u) => {
+        const nextPrimary =
+          u.departmentId && sourceSet.has(u.departmentId) ? targetId : u.departmentId;
+        const nextAllowed = Array.isArray(u.allowedDepartmentIds)
+          ? Array.from(
+              new Set(u.allowedDepartmentIds.map((id) => (sourceSet.has(id) ? targetId : id)))
+            )
+          : u.allowedDepartmentIds;
+        if (nextPrimary === u.departmentId && nextAllowed === u.allowedDepartmentIds) return u;
+        return { ...u, departmentId: nextPrimary, allowedDepartmentIds: nextAllowed };
+      })
+    );
+
+    if (sourceSet.has(activeDepartmentId)) {
+      setActiveDepartmentId(targetId);
+    }
+
+    logAudit(
+      'دمج أقسام',
+      'system',
+      `تم دمج (${mergedDepts.map((d) => d.name).join('، ')}) داخل القسم "${finalName}"`
+    );
+  };
+
+  const handleRestoreDefaultDepartments = () => {
+    if (!can('departments.manage')) return;
+    setDepartments(INITIAL_DEPARTMENTS);
+    logAudit('استعادة الأقسام الافتراضية', 'system', 'تمت إعادة قائمة الأقسام إلى الوضع الافتراضي');
+  };
+
   const handleAddReading = (newReadingData: Omit<MeterReading, 'id' | 'timestamp'>) => {
+    // Evaluate safe thresholds automatically before saving
+    const violations = evaluateReadingThresholds(newReadingData, thresholds);
+    const derivedStatus: MeterReading['status'] =
+      violations.some((v) => v.level === 'critical')
+        ? 'critical'
+        : violations.some((v) => v.level === 'warning') || newReadingData.status === 'warning'
+        ? 'warning'
+        : newReadingData.status;
+
     const newReading: MeterReading = {
       ...newReadingData,
+      status: derivedStatus,
       id: `rd-${Date.now()}`,
       timestamp: new Date().toISOString(),
     };
@@ -679,8 +1375,28 @@ export default function App() {
     const deptName = departments.find((d) => d.id === newReading.departmentId)?.name || 'القسم';
     logAudit('إضافة قراءة جديدة', 'data', `${deptName}: ${newReading.notes.slice(0, 120)}`);
 
-    // If warning or critical, add alert
-    if (newReading.status !== 'normal') {
+    if (fbUser && fbUser.emailVerified) {
+      void pushReading(newReading).catch(() => {});
+    }
+
+    // Automatic threshold alert or warning/critical reading alert
+    if (violations.length > 0) {
+      const summary = violations
+        .map((v) => `${v.labelAr}: ${v.value} ${v.unit} (${v.direction === 'high' ? '>' : '<'} ${v.limit})`)
+        .join(' • ');
+      const autoAlert: PlantAlert = {
+        id: `alt-th-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        departmentId: newReading.departmentId,
+        level: derivedStatus === 'critical' ? 'critical' : 'warning',
+        message: `تنبيه تجاوز الحدود في ${deptName}: ${summary}`,
+        resolved: false,
+      };
+      setAlerts((prev) => [autoAlert, ...prev]);
+      if (fbUser && fbUser.emailVerified) {
+        void pushAlert(autoAlert).catch(() => {});
+      }
+    } else if (newReading.status !== 'normal') {
       const newAlert: PlantAlert = {
         id: `alt-${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -690,6 +1406,345 @@ export default function App() {
         resolved: false,
       };
       setAlerts((prev) => [newAlert, ...prev]);
+      if (fbUser && fbUser.emailVerified) {
+        void pushAlert(newAlert).catch(() => {});
+      }
+    }
+  };
+
+  // ---- Thresholds, Handovers, Maintenance/CIP & Inventory Handlers ----
+  const handleUpdateThreshold = (deptId: string, metric: MetricKey, next: MetricThreshold) => {
+    setThresholds((prev) => ({
+      ...prev,
+      [deptId]: {
+        ...(prev[deptId] || {}),
+        [metric]: next,
+      },
+    }));
+  };
+
+  const handleCreateHandover = (data: Omit<ShiftHandover, 'id' | 'status' | 'createdAt'>) => {
+    const entry: ShiftHandover = {
+      ...data,
+      id: `ho-${Date.now()}`,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      ownerId: fbUser?.uid,
+    };
+    setHandovers((prev) => [entry, ...prev]);
+    logAudit('تسليم وردية', 'data', `تم تسجيل تسليم وردية جديد من ${entry.fromUser}`);
+    if (fbUser && fbUser.emailVerified) {
+      void pushHandoverCreate(entry).catch(() => {});
+    }
+  };
+
+  const handleAcceptHandover = (handoverId: string, acceptedBy: string, acceptedNote?: string) => {
+    const acceptedAt = new Date().toISOString();
+    setHandovers((prev) =>
+      prev.map((h) =>
+        h.id === handoverId && h.status !== 'accepted'
+          ? { ...h, status: 'accepted', acceptedBy, acceptedNote, acceptedAt }
+          : h
+      )
+    );
+    logAudit('استلام وتوقيع وردية', 'data', `تم استلام الوردية بواسطة ${acceptedBy}`);
+    if (fbUser && fbUser.emailVerified) {
+      void pushHandoverAccept(handoverId, acceptedBy, acceptedNote).catch(() => {});
+    }
+  };
+
+  const handleAddMaintenanceTask = (task: Omit<MaintenanceTask, 'id'>) => {
+    const created: MaintenanceTask = {
+      ...task,
+      id: `mt-${Date.now()}`,
+      ownerId: fbUser?.uid,
+    };
+    setMaintenanceTasks((prev) => [created, ...prev]);
+    if (fbUser && fbUser.emailVerified) {
+      void pushMaintenanceTask(created).catch(() => {});
+    }
+  };
+
+  const handleCompleteMaintenanceTask = (taskId: string, completedBy: string) => {
+    const task = maintenanceTasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const today = new Date();
+    const todayStr = today.toISOString().slice(0, 10);
+    const nextDate = new Date(today);
+    nextDate.setDate(nextDate.getDate() + Math.max(1, task.intervalDays));
+    const nextDueAt = nextDate.toISOString().slice(0, 10);
+
+    const updatedTask: MaintenanceTask = {
+      ...task,
+      lastDoneAt: todayStr,
+      nextDueAt,
+      lastCompletedBy: completedBy,
+    };
+    setMaintenanceTasks((prev) => prev.map((t) => (t.id === taskId ? updatedTask : t)));
+    if (fbUser && fbUser.emailVerified) {
+      void pushMaintenanceTask(updatedTask).catch(() => {});
+    }
+
+    // Auto-deduct linked spare part from warehouse inventory
+    if (task.sparePartId && task.sparePartQty && task.sparePartQty > 0) {
+      const targetItem = inventoryItems.find((i) => i.id === task.sparePartId);
+      if (targetItem) {
+        const nextQty = Math.max(0, Math.round((targetItem.quantity - task.sparePartQty) * 100) / 100);
+        const updatedItem: InventoryItem = { ...targetItem, quantity: nextQty };
+        setInventoryItems((prev) => prev.map((i) => (i.id === targetItem.id ? updatedItem : i)));
+        if (fbUser && fbUser.emailVerified) {
+          void pushInventoryItem(updatedItem).catch(() => {});
+        }
+        if (nextQty <= targetItem.minQuantity) {
+          const lowAlert: PlantAlert = {
+            id: `alt-inv-${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            departmentId: task.departmentId,
+            level: nextQty === 0 ? 'critical' : 'warning',
+            message: `نقص مخزون: الصنف "${targetItem.name}" وصل إلى ${nextQty} ${targetItem.unit} (الحد الأدنى ${targetItem.minQuantity})`,
+            resolved: false,
+          };
+          setAlerts((prev) => [lowAlert, ...prev]);
+          if (fbUser && fbUser.emailVerified) {
+            void pushAlert(lowAlert).catch(() => {});
+          }
+        }
+      }
+    }
+    logAudit('تنفيذ صيانة دورية / CIP', 'inventory', `تم تنفيذ "${task.title}" بواسطة ${completedBy}`);
+  };
+
+  const handleDeleteMaintenanceTask = (taskId: string) => {
+    setMaintenanceTasks((prev) => prev.filter((t) => t.id !== taskId));
+    if (fbUser && fbUser.emailVerified) {
+      void removeMaintenanceTask(taskId).catch(() => {});
+    }
+  };
+
+  const handleAddInventoryItem = (item: Omit<InventoryItem, 'id'>) => {
+    const created: InventoryItem = {
+      ...item,
+      id: `inv-${Date.now()}`,
+      ownerId: fbUser?.uid,
+    };
+    setInventoryItems((prev) => [created, ...prev]);
+    if (fbUser && fbUser.emailVerified) {
+      void pushInventoryItem(created).catch(() => {});
+    }
+  };
+
+  const handleAdjustInventory = (itemId: string, delta: number) => {
+    const item = inventoryItems.find((i) => i.id === itemId);
+    if (!item) return;
+    const nextQty = Math.max(0, Math.round((item.quantity + delta) * 100) / 100);
+    const updated: InventoryItem = { ...item, quantity: nextQty };
+    setInventoryItems((prev) => prev.map((i) => (i.id === itemId ? updated : i)));
+    if (fbUser && fbUser.emailVerified) {
+      void pushInventoryItem(updated).catch(() => {});
+    }
+  };
+
+  const handleDeleteInventoryItem = (itemId: string) => {
+    setInventoryItems((prev) => prev.filter((i) => i.id !== itemId));
+    if (fbUser && fbUser.emailVerified) {
+      void removeInventoryItem(itemId).catch(() => {});
+    }
+  };
+
+  // ---- Work Orders, Public Library & Energy Config Handlers ----
+  const handleCreateWorkOrder = (data: Omit<WorkOrder, 'id' | 'status' | 'createdAt'>) => {
+    const created: WorkOrder = {
+      ...data,
+      id: `wo-${Date.now()}`,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    setWorkOrders((prev) => [created, ...prev]);
+    logAudit('بلاغ عطل جديد', 'data', `تم تسجيل بلاغ: ${created.title}`);
+  };
+
+  const handleStartWorkOrder = (id: string, assignedTo: string) => {
+    setWorkOrders((prev) =>
+      prev.map((o) =>
+        o.id === id
+          ? {
+              ...o,
+              status: 'in_progress',
+              assignedTo,
+              startedAt: o.startedAt || new Date().toISOString(),
+            }
+          : o
+      )
+    );
+  };
+
+  const handleResolveWorkOrder = (id: string, resolutionNotes: string) => {
+    setWorkOrders((prev) =>
+      prev.map((o) =>
+        o.id === id
+          ? {
+              ...o,
+              status: 'resolved',
+              resolvedAt: new Date().toISOString(),
+              resolutionNotes,
+            }
+          : o
+      )
+    );
+  };
+
+  const handleDeleteWorkOrder = (id: string) => {
+    setWorkOrders((prev) => prev.filter((o) => o.id !== id));
+  };
+
+  const handleAddLibraryItem = (item: Omit<LibraryItem, 'id' | 'createdAt'>) => {
+    const created: LibraryItem = {
+      ...item,
+      id: `lib-${Date.now()}`,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    setLibraryItems((prev) => [created, ...prev]);
+  };
+
+  const handleToggleLibraryBookmark = (itemId: string) => {
+    setLibraryItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId ? { ...item, bookmarked: !item.bookmarked } : item
+      )
+    );
+  };
+
+  const handleDeleteLibraryItem = (itemId: string) => {
+    const target = libraryItems.find((item) => item.id === itemId);
+    if (target?.fileStorageKey) {
+      void deleteLibraryFileBlob(target.fileStorageKey).catch(() => {});
+    }
+    setLibraryItems((prev) => prev.filter((item) => item.id !== itemId));
+  };
+
+  const handleUpdateEnergyConfig = (next: EnergyCostConfig) => {
+    setEnergyConfig(next);
+  };
+
+  // ---- Google Sign-In & Cloud Sync Actions ----
+  const handleSignInGoogle = async () => {
+    setSyncError(null);
+    setSyncMessage(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      setFbUser(cred.user);
+      const admin = await isFirebaseAdmin(cred.user);
+      setFbAdmin(admin);
+      setSyncMessage(lang === 'en' ? 'Connected to Google Cloud Sync.' : 'تم ربط حساب Google بنجاح.');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Failed to sign in with Google');
+    }
+  };
+
+  const handleSignOutGoogle = async () => {
+    try {
+      await signOut(auth);
+      setFbUser(null);
+      setFbAdmin(false);
+      setSyncMessage(lang === 'en' ? 'Disconnected from cloud sync.' : 'تم فصل المزامنة السحابية.');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sign out error');
+    }
+  };
+
+  const handlePullFromCloud = async () => {
+    if (!fbUser) return;
+    setCloudSyncing(true);
+    setSyncError(null);
+    setSyncMessage(null);
+    try {
+      const snap = await pullCloudWorkspace(fbUser, fbAdmin);
+      if (snap.departments.length > 0) {
+        setDepartments((prev) =>
+          prev.map((d) => {
+            const remote = snap.departments.find((rd) => rd.id === d.id);
+            const mediaImg = snap.departmentMedia[d.id];
+            if (!remote && !mediaImg) return d;
+            return {
+              ...d,
+              ...(remote
+                ? {
+                    name: remote.name || d.name,
+                    code: remote.code || d.code,
+                    description: remote.description ?? d.description,
+                    unitCount: remote.unitCount || d.unitCount,
+                  }
+                : {}),
+              image: mediaImg || d.image,
+            };
+          })
+        );
+      }
+      if (snap.readings.length > 0) setReadings(snap.readings);
+      if (snap.handovers.length > 0) setHandovers(snap.handovers);
+      if (snap.maintenance.length > 0) setMaintenanceTasks(snap.maintenance);
+      if (snap.inventory.length > 0) setInventoryItems(snap.inventory);
+      if (snap.alerts.length > 0) setAlerts(snap.alerts);
+      if (snap.meta) {
+        handleSaveLauncherId(snap.meta.launcherId);
+        handleSaveLauncherLayout(snap.meta.launcherLayout as LauncherLayoutId);
+      }
+      setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
+      setSyncMessage(
+        lang === 'en' ? 'Synced latest data from cloud.' : 'تم سحب أحدث البيانات والصور من السحابة بنجاح.'
+      );
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync failed');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handlePushAllToCloud = async () => {
+    if (!fbUser) {
+      setSyncError(lang === 'en' ? 'Please sign in first.' : 'يرجى تسجيل الدخول أولاً للمزامنة السحابية.');
+      return;
+    }
+    setCloudSyncing(true);
+    setSyncError(null);
+    setSyncMessage(null);
+    try {
+      const tasks: Promise<unknown>[] = [
+        ...departments.map((d) => pushDepartment(d)),
+        ...departments.filter((d) => Boolean(d.image)).map((d) => pushDepartmentImage(d.id, d.image)),
+        ...readings.slice(0, 40).map((r) => pushReading(r)),
+        ...handovers.slice(0, 30).map((h) => (h.status === 'pending' ? pushHandoverCreate(h) : Promise.resolve())),
+        ...maintenanceTasks.map((t) => pushMaintenanceTask(t)),
+        ...inventoryItems.map((i) => pushInventoryItem(i)),
+        pushPlantMeta(launcherId, launcherLayout),
+      ];
+
+      const results = await Promise.allSettled(tasks);
+      const successes = results.filter((r) => r.status === 'fulfilled').length;
+      const failures = results.filter((r) => r.status === 'rejected');
+
+      setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
+
+      if (failures.length === 0) {
+        setSyncMessage(
+          lang === 'en'
+            ? `Successfully uploaded ${successes} items and media to cloud.`
+            : `تم رفع جميع البيانات والصور (${successes} عنصراً) إلى السحابة بنجاح.`
+        );
+      } else if (successes > 0) {
+        setSyncMessage(
+          lang === 'en'
+            ? `Uploaded ${successes} items to cloud (${failures.length} items skipped).`
+            : `تم رفع ${successes} عنصراً بنجاح، وتخطي ${failures.length} عناصر.`
+        );
+      } else {
+        const firstErr = (failures[0] as PromiseRejectedResult).reason;
+        throw firstErr instanceof Error ? firstErr : new Error('Upload failed');
+      }
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setCloudSyncing(false);
     }
   };
 
@@ -718,6 +1773,14 @@ export default function App() {
   const handleDeleteUser = (userId: string) => {
     const target = users.find((u) => u.id === userId);
     setUsers((prev) => prev.filter((u) => u.id !== userId));
+    try {
+      const deleted = safeLoadArray<string>('ro_kabo_deleted_user_ids', []);
+      if (!deleted.includes(userId)) {
+        localStorage.setItem('ro_kabo_deleted_user_ids', JSON.stringify([...deleted, userId]));
+      }
+    } catch {
+      // ignore storage errors
+    }
     if (target) {
       logAudit('حذف مستخدم', 'users', `تم حذف حساب "${target.name}" نهائياً`);
     }
@@ -910,6 +1973,8 @@ export default function App() {
           setShowSirenModal(true);
         }}
         hasActiveSiren={Boolean(activeSiren)}
+        aiEnabled={aiEnabled}
+        onToggleAi={() => setAiEnabled(prev => !prev)}
       />
 
       {/* Main Body */}
@@ -961,6 +2026,23 @@ export default function App() {
               activeTheme={activeTheme}
               currentStyle={currentStyle}
               lang={lang}
+              savedLauncherId={launcherId}
+              launcherLayout={launcherLayout}
+              canViewReports={can('data.view')}
+              canViewDesign={canViewDesign}
+              canViewUsers={can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage')}
+              canViewBackup={can('system.backup')}
+              canViewSettings={canViewSettings}
+              openWorkOrdersCount={visibleWorkOrders.filter((o) => o.status !== 'resolved').length}
+              overdueMaintenanceCount={maintenanceTasks.filter((t) => {
+                if (!t.nextDueAt) return false;
+                return t.nextDueAt <= new Date().toISOString().slice(0, 10);
+              }).length}
+              pendingHandoversCount={handovers.filter((h) => h.status === 'pending').length}
+              onOpenQrCenter={() => setShowQrModal(true)}
+              onOpenWhatsAppSummary={() => setShowWhatsAppModal(true)}
+              aiEnabled={aiEnabled}
+              onToggleAi={() => setAiEnabled((prev) => !prev)}
             />
           )}
 
@@ -985,6 +2067,7 @@ export default function App() {
                 activeTheme={activeTheme}
                 initialTargetDeptId={designTargetDeptId}
                 onConsumeInitialTarget={() => setDesignTargetDeptId(null)}
+                aiEnabled={aiEnabled}
                 lang={lang}
               />
             ) : (
@@ -1003,10 +2086,10 @@ export default function App() {
               <DepartmentView
                 department={activeDept}
                 users={users}
-                readings={readings}
+                readings={visibleReadings}
                 onAddReading={handleAddReading}
                 soundEnabled={soundEnabled}
-                customTables={customTables}
+                customTables={visibleCustomTables}
                 onUpdateCustomTable={(tbl) =>
                   setCustomTables((prev) =>
                     prev.map((t) =>
@@ -1024,6 +2107,21 @@ export default function App() {
                 canCreateReading={can('data.create')}
                 canExportReports={can('reports.export')}
                 canManageWarehouse={canViewDesign}
+                canManageDepartment={can('departments.manage')}
+                canEditDepartmentImage={can('departments.image')}
+                onRenameDepartment={(newName) =>
+                  handleUpdateDepartment(activeDept.id, { name: newName })
+                }
+                onUpdateDepartmentImage={(img) =>
+                  handleUpdateDepartmentImage(activeDept.id, img)
+                }
+                thresholds={thresholds}
+                onUpdateThreshold={handleUpdateThreshold}
+                handovers={handovers}
+                onCreateHandover={handleCreateHandover}
+                onAcceptHandover={handleAcceptHandover}
+                currentUserName={activeUser.name}
+                aiEnabled={aiEnabled}
                 lang={lang}
               />
             ) : (
@@ -1031,6 +2129,80 @@ export default function App() {
                 lang === 'en' ? 'Department access' : 'صلاحية الوصول لهذا القسم'
               )
             )
+          )}
+
+          {activeView === 'maintenance' && (
+            <MaintenanceCipView
+              departments={visibleDepartments}
+              tasks={maintenanceTasks}
+              inventory={inventoryItems}
+              currentUserName={activeUser.name}
+              onAddTask={handleAddMaintenanceTask}
+              onCompleteTask={handleCompleteMaintenanceTask}
+              onDeleteTask={handleDeleteMaintenanceTask}
+              onAddInventoryItem={handleAddInventoryItem}
+              onAdjustInventory={handleAdjustInventory}
+              onDeleteInventoryItem={handleDeleteInventoryItem}
+              canManage={can('inventory.manage') || can('departments.manage') || activeUser.role === 'founder'}
+              activeTheme={activeTheme}
+              lang={lang}
+            />
+          )}
+
+          {activeView === 'work-orders' && (
+            <WorkOrdersView
+              departments={visibleDepartments}
+              orders={visibleWorkOrders}
+              currentUserName={activeUser.name}
+              onCreateOrder={handleCreateWorkOrder}
+              onStartOrder={handleStartWorkOrder}
+              onResolveOrder={handleResolveWorkOrder}
+              onDeleteOrder={handleDeleteWorkOrder}
+              canManage={
+                can('inventory.manage') ||
+                can('departments.manage') ||
+                activeUser.role === 'founder' ||
+                activeUser.role === 'manager'
+              }
+              activeTheme={activeTheme}
+              lang={lang}
+            />
+          )}
+
+          {activeView === 'energy-cost' && (
+            <EnergyCostView
+              departments={visibleDepartments}
+              readings={visibleReadings}
+              config={energyConfig}
+              onUpdateConfig={handleUpdateEnergyConfig}
+              canEdit={
+                can('settings.manage') ||
+                can('departments.manage') ||
+                activeUser.role === 'founder' ||
+                activeUser.role === 'manager'
+              }
+              activeTheme={activeTheme}
+              lang={lang}
+            />
+          )}
+
+          {activeView === 'library' && (
+            <PublicLibraryView
+              items={libraryItems}
+              currentUserName={activeUser.name}
+              onAddItem={handleAddLibraryItem}
+              onToggleBookmark={handleToggleLibraryBookmark}
+              onDeleteItem={handleDeleteLibraryItem}
+              canManage={
+                can('inventory.manage') ||
+                can('departments.manage') ||
+                activeUser.role === 'founder' ||
+                activeUser.role === 'manager'
+              }
+              activeTheme={activeTheme}
+              lang={lang}
+              aiEnabled={aiEnabled}
+            />
           )}
 
           {activeView === 'ai-assistant' && (
@@ -1081,42 +2253,8 @@ export default function App() {
             )
           )}
 
-          {activeView === 'users' && (
-            <UserManagement
-              users={users}
-              departments={departments}
-              roles={roles}
-              auditLogs={auditLogs}
-              currentUser={activeUser}
-              onAddUser={handleAddUser}
-              onUpdateUser={handleUpdateUser}
-              onToggleUserStatus={handleToggleUserStatus}
-              onDeleteUser={handleDeleteUser}
-              onAssignRole={handleAssignRole}
-              onResetPassword={handleResetPassword}
-              onSaveRole={handleSaveRole}
-              onDeleteRole={handleDeleteRole}
-              onSwitchUser={(u) => {
-                if (u.status === 'disabled') return;
-                setCurrentUser(u);
-                syncActiveDeptForUser(u);
-                logAudit('تبديل حساب', 'users', `تم التبديل إلى حساب "${u.name}"`);
-              }}
-              activeTheme={activeTheme}
-              lang={lang}
-            />
-          )}
-
-          {activeView === 'backup' && (
-            can('system.backup') ? (
-              <BackupManager readings={readings} departments={departments} users={users} lang={lang} />
-            ) : (
-              renderAccessDenied('system.backup')
-            )
-          )}
-
-          {activeView === 'settings' && (
-            can('settings.manage') ? (
+          {(activeView === 'settings' || activeView === 'users' || activeView === 'backup') && (
+            canViewSettings || can('users.view') || can('system.backup') ? (
               <SettingsView
                 currentMode={currentMode}
                 onSelectMode={(m) => {
@@ -1148,10 +2286,99 @@ export default function App() {
                 }}
                 onPreviewWelcome={() => setShowWelcome(true)}
                 isFounder={activeUser.role === 'founder'}
+                canManageSettings={canManageSettings}
+                savedLauncherId={launcherId}
+                onSaveLauncherId={(id) => {
+                  handleSaveLauncherId(id);
+                  logAudit('تغيير تصميم اللانشر', 'settings', `تم اختيار اللانشر رقم #${id}`);
+                }}
+                launcherLayout={launcherLayout}
+                onSaveLauncherLayout={(layoutId) => {
+                  handleSaveLauncherLayout(layoutId);
+                  logAudit('تغيير شكل اللانشر', 'settings', `تم اعتماد شكل اللانشر "${layoutId}"`);
+                }}
+                cloudSyncSlot={
+                  <CloudSyncBar
+                    fbUser={fbUser}
+                    fbAdmin={fbAdmin}
+                    authReady={authReady}
+                    syncing={cloudSyncing}
+                    lastSyncedAt={lastSyncedAt}
+                    syncMessage={syncMessage}
+                    syncError={syncError}
+                    onSignInGoogle={() => void handleSignInGoogle()}
+                    onSignOutGoogle={() => void handleSignOutGoogle()}
+                    onPullFromCloud={() => void handlePullFromCloud()}
+                    onPushAllToCloud={() => void handlePushAllToCloud()}
+                    activeTheme={activeTheme}
+                    lang={lang}
+                  />
+                }
+                users={users}
+                departments={departments}
+                roles={roles}
+                auditLogs={auditLogs}
+                currentUser={activeUser}
+                onAddUser={handleAddUser}
+                onUpdateUser={handleUpdateUser}
+                onToggleUserStatus={handleToggleUserStatus}
+                onDeleteUser={handleDeleteUser}
+                onAssignRole={handleAssignRole}
+                onResetPassword={handleResetPassword}
+                onSaveRole={handleSaveRole}
+                onDeleteRole={handleDeleteRole}
+                onSwitchUser={(u) => {
+                  if (u.status === 'disabled') return;
+                  setCurrentUser(u);
+                  syncActiveDeptForUser(u);
+                  logAudit('تبديل حساب', 'users', `تم التبديل إلى حساب "${u.name}"`);
+                }}
+                missingDefaultUsersCount={
+                  INITIAL_USERS.filter(
+                    (d) =>
+                      !users.some(
+                        (u) =>
+                          u.id === d.id ||
+                          (u.email && d.email && u.email.toLowerCase() === d.email.toLowerCase())
+                      )
+                  ).length
+                }
+                onRestoreDefaultUsers={() => {
+                  const existingIds = new Set(users.map((u) => u.id));
+                  const existingEmails = new Set(
+                    users.map((u) => (u.email || '').toLowerCase()).filter(Boolean)
+                  );
+                  const missing = INITIAL_USERS.filter(
+                    (d) =>
+                      !existingIds.has(d.id) &&
+                      !existingEmails.has((d.email || '').toLowerCase())
+                  );
+                  if (missing.length > 0) {
+                    setUsers((prev) => [...prev, ...missing]);
+                    try {
+                      localStorage.removeItem('ro_kabo_deleted_user_ids');
+                    } catch {
+                      // ignore
+                    }
+                    logAudit(
+                      'استعادة المستخدمين الافتراضيين',
+                      'users',
+                      `تمت إضافة ${missing.length} مستخدم من قائمة طاقم المحطة الافتراضية`
+                    );
+                  }
+                  return missing.length;
+                }}
+                onUpdateDepartment={handleUpdateDepartment}
+                onMergeDepartments={handleMergeDepartments}
+                onRestoreDefaultDepartments={handleRestoreDefaultDepartments}
+                readings={readings}
+                initialTab={activeView === 'users' ? 'users' : activeView === 'backup' ? 'backup' : 'appearance'}
+                aiEnabled={aiEnabled}
+                onToggleAi={(next) => setAiEnabled(next)}
                 lang={lang}
               />
             ) : (
-              renderAccessDenied('settings.manage')
+              renderAccessDenied('settings.view')
             )
           )}
         </main>
@@ -1266,8 +2493,7 @@ export default function App() {
               </div>
               <button
                 onClick={() => setShowAlertsModal(false)}
-                data-keep-white="true"
-                className="px-4 py-2 text-white rounded-xl text-xs font-bold transition shadow"
+                className="btn-accent px-4 py-2 rounded-xl text-xs font-bold transition shadow"
                 style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
               >
                 {lang === 'en' ? 'Close' : 'إغلاق'}
@@ -1291,6 +2517,33 @@ export default function App() {
         />
       )}
 
+      {/* Unit QR Label Center Modal */}
+      {showQrModal && (
+        <QrCenterModal
+          departments={visibleDepartments}
+          initialDeptId={activeView === 'department' ? activeDepartmentId : undefined}
+          onJumpToDepartment={(deptId) => navigateTo('department', deptId)}
+          onClose={() => setShowQrModal(false)}
+          activeTheme={activeTheme}
+          lang={lang}
+        />
+      )}
+
+      {/* Daily WhatsApp Summary Modal */}
+      {showWhatsAppModal && (
+        <WhatsAppSummaryModal
+          readings={visibleReadings}
+          alerts={visibleAlerts}
+          workOrders={visibleWorkOrders}
+          maintenanceTasks={maintenanceTasks}
+          inventory={inventoryItems}
+          handovers={handovers}
+          onClose={() => setShowWhatsAppModal(false)}
+          activeTheme={activeTheme}
+          lang={lang}
+        />
+      )}
+
       {/* Global Full-Screen Emergency Siren Overlay for ALL users */}
       {activeSiren && dismissedSirenId !== activeSiren.id && (
         <SirenOverlay
@@ -1301,6 +2554,146 @@ export default function App() {
           onDismissLocal={handleDismissSirenLocal}
           onStopForAll={handleStopSirenForAll}
         />
+      )}
+
+      {/* Global Floating AI Assistant Widget (accessible in every nook & cranny of the app) */}
+      <FloatingAiWidget
+        departments={visibleDepartments}
+        readings={visibleReadings}
+        activeTheme={activeTheme}
+        aiEnabled={aiEnabled}
+        lang={lang}
+      />
+
+      {/* Searchable Staff Switcher & Quick Directory Modal */}
+      {showUserSwitcherModal && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            className="border rounded-2xl max-w-2xl w-full p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[88vh] flex flex-col"
+            style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}55` }}
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: activeTheme.border }}>
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5" style={{ color: activeTheme.accent }} />
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold" style={{ color: activeTheme.text }}>
+                    {lang === 'en'
+                      ? `Switch Account / Plant Staff Directory (${users.filter((u) => (u.status || 'active') === 'active').length})`
+                      : `دليل الطاقم وتبديل الحساب السريع (${users.filter((u) => (u.status || 'active') === 'active').length} مستخدم نشط)`}
+                  </h3>
+                  <p className="text-[11px]" style={{ color: activeTheme.muted }}>
+                    {lang === 'en'
+                      ? 'Search by name, department, or role (e.g. KABO) to switch immediately.'
+                      : 'ابحث بالاسم أو القسم أو الدور (مثل: KABO) للتبديل المباشر.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUserSwitcherModal(false)}
+                className="p-1 opacity-75 hover:opacity-100"
+                style={{ color: activeTheme.muted }}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search
+                className={`w-4 h-4 absolute top-1/2 -translate-y-1/2 ${lang === 'ar' ? 'right-3' : 'left-3'}`}
+                style={{ color: activeTheme.muted }}
+              />
+              <input
+                type="text"
+                autoFocus
+                value={userSwitchSearch}
+                onChange={(e) => setUserSwitchSearch(e.target.value)}
+                placeholder={lang === 'en' ? 'Search staff name or department...' : 'ابحث باسم المستخدم أو القسم (مثل: KABO)...'}
+                className={`w-full py-2 rounded-xl border text-xs focus:outline-none ${lang === 'ar' ? 'pr-9 pl-3' : 'pl-9 pr-3'}`}
+                style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border, color: activeTheme.text }}
+              />
+            </div>
+
+            <div className="overflow-y-auto space-y-1.5 flex-1 pr-1">
+              {users
+                .filter((u) => (u.status || 'active') === 'active')
+                .filter((u) => {
+                  const q = userSwitchSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  const deptName = u.departmentId
+                    ? getDeptDisplayName(departments.find((d) => d.id === u.departmentId) || { id: u.departmentId, name: u.departmentId, code: '', icon: '', description: '', unitCount: 1, supervisorId: '', memberIds: [] }, lang)
+                    : '';
+                  return `${u.name} ${u.title} ${u.email} ${u.role} ${deptName}`.toLowerCase().includes(q);
+                })
+                .map((u) => {
+                  const isMe = u.id === activeUser.id;
+                  const deptObj = u.departmentId ? departments.find((d) => d.id === u.departmentId) : undefined;
+                  const deptLabel = deptObj ? getDeptDisplayName(deptObj, lang) : (lang === 'en' ? 'General Management' : 'الإدارة العامة');
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => {
+                        setCurrentUser(u);
+                        syncActiveDeptForUser(u);
+                        setShowUserSwitcherModal(false);
+                        logAudit('تبديل حساب', 'users', `تم التبديل إلى حساب "${u.name}"`);
+                      }}
+                      className={`w-full p-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${lang === 'ar' ? 'text-right' : 'text-left'} hover:opacity-90`}
+                      style={{
+                        backgroundColor: isMe ? `${activeTheme.accent}18` : activeTheme.cardAlt,
+                        borderColor: isMe ? activeTheme.accent : activeTheme.border,
+                      }}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="btn-accent w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0"
+                          style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+                        >
+                          {u.name.charAt(0)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs truncate" style={{ color: activeTheme.text }}>
+                            {u.name}
+                          </div>
+                          <div className="text-[10px] truncate" style={{ color: activeTheme.muted }}>
+                            {u.title} • {deptLabel}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${isMe ? 'btn-accent' : ''}`}
+                        style={
+                          isMe
+                            ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText, borderColor: activeTheme.accent }
+                            : { backgroundColor: activeTheme.card, color: activeTheme.accent, borderColor: activeTheme.border }
+                        }
+                      >
+                        {isMe ? (lang === 'en' ? 'Active' : 'نشط حالياً') : (lang === 'en' ? 'Switch' : 'تبديل')}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+
+            {(can('users.view') || canViewSettings) && (
+              <div className="pt-2 border-t flex justify-end" style={{ borderColor: activeTheme.border }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUserSwitcherModal(false);
+                    navigateTo('users');
+                  }}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition hover:opacity-90"
+                  style={{ backgroundColor: activeTheme.cardAlt, borderColor: `${activeTheme.accent}55`, color: activeTheme.accent }}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{lang === 'en' ? 'Open Full Users & Permissions Manager' : 'فتح صفحة إدارة المستخدمين والصلاحيات الكاملة'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

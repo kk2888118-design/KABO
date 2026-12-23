@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator document granting elevated plant management rights.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "DepartmentRecord": {
+      "title": "DepartmentRecord",
+      "description": "Synced plant department metadata (compact; images live in plantDepartmentMedia).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 400 },
+        "unitCount": { "type": "integer" },
+        "hasImage": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "code", "icon", "description", "unitCount", "ownerId", "updatedAt"]
+    },
+    "DepartmentMedia": {
+      "title": "DepartmentMedia",
+      "description": "Compressed thumbnail data URL for a plant department kept separate from main metadata docs for quota efficiency.",
+      "type": "object",
+      "properties": {
+        "departmentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageDataUrl": { "type": "string", "maxLength": 260000 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["departmentId", "imageDataUrl", "ownerId", "updatedAt"]
+    },
+    "MeterReadingRecord": {
+      "title": "MeterReadingRecord",
+      "description": "Operational meter reading entry synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitIndex": { "type": "integer" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pressure": { "type": "number" },
+        "flow": { "type": "number" },
+        "tds": { "type": "number" },
+        "ph": { "type": "number" },
+        "temperature": { "type": "number" },
+        "power": { "type": "number" },
+        "recovery": { "type": "number" },
+        "status": { "type": "string", "enum": ["normal", "warning", "critical"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "departmentId", "timestamp", "recordedBy", "status", "notes", "ownerId", "createdAt"]
+    },
+    "ShiftHandoverRecord": {
+      "title": "ShiftHandoverRecord",
+      "description": "Shift handover summary and incoming shift sign-off inside a department.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shift": { "type": "string", "enum": ["morning", "evening", "night"] },
+        "fromUser": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "openFaults": { "type": "string", "maxLength": 1000 },
+        "checklistDone": { "type": "integer" },
+        "checklistTotal": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "acceptedBy": { "type": "string", "maxLength": 120 },
+        "acceptedNote": { "type": "string", "maxLength": 600 },
+        "acceptedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "departmentId", "shift", "fromUser", "summary", "openFaults", "checklistDone", "checklistTotal", "status", "ownerId", "createdAt"]
+    },
+    "MaintenanceTaskRecord": {
+      "title": "MaintenanceTaskRecord",
+      "description": "Periodic maintenance and CIP washing task linked to spare parts inventory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["cip", "filter", "pump", "electrical", "calibration"] },
+        "intervalDays": { "type": "integer" },
+        "lastDoneAt": { "type": "string", "maxLength": 64 },
+        "nextDueAt": { "type": "string", "maxLength": 64 },
+        "sparePartId": { "type": "string", "maxLength": 128 },
+        "sparePartQty": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "lastCompletedBy": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "departmentId", "category", "intervalDays", "lastDoneAt", "nextDueAt", "notes", "ownerId", "updatedAt"]
+    },
+    "InventoryItemRecord": {
+      "title": "InventoryItemRecord",
+      "description": "Warehouse spare part or chemical item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["filters", "chemicals", "membranes", "mechanical", "electrical", "other"] },
+        "quantity": { "type": "number" },
+        "minQuantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "quantity", "minQuantity", "unit", "ownerId", "updatedAt"]
+    },
+    "PlantAlertRecord": {
+      "title": "PlantAlertRecord",
+      "description": "Automatic threshold or operational alert synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "resolved": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "departmentId", "level", "message", "timestamp", "resolved", "ownerId", "createdAt"]
+    },
+    "PlantMetaConfig": {
+      "title": "PlantMetaConfig",
+      "description": "Shared UI launcher preset and layout configuration.",
+      "type": "object",
+      "properties": {
+        "launcherId": { "type": "integer" },
+        "launcherLayout": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["launcherId", "launcherLayout", "ownerId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin UIDs allowed to manage global plant settings and override terminal states."
+    },
+    "/plantDepartments/{deptId}": {
+      "schema": { "$ref": "#/entities/DepartmentRecord" },
+      "description": "Compact department definitions without embedded image blobs."
+    },
+    "/plantDepartmentMedia/{deptId}": {
+      "schema": { "$ref": "#/entities/DepartmentMedia" },
+      "description": "Compressed custom department thumbnail images."
+    },
+    "/plantReadings/{readingId}": {
+      "schema": { "$ref": "#/entities/MeterReadingRecord" },
+      "description": "Synced plant meter readings."
+    },
+    "/plantHandovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/ShiftHandoverRecord" },
+      "description": "Shift handover logs and sign-offs."
+    },
+    "/plantMaintenance/{taskId}": {
+      "schema": { "$ref": "#/entities/MaintenanceTaskRecord" },
+      "description": "Periodic maintenance and CIP washing schedules."
+    },
+    "/plantInventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItemRecord" },
+      "description": "Warehouse spare parts and chemical stock."
+    },
+    "/plantAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PlantAlertRecord" },
+      "description": "Automatic threshold and low-stock alerts."
+    },
+    "/plantMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/PlantMetaConfig" },
+      "description": "Shared launcher and plant configuration."
+    }
+  }
+}

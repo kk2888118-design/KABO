@@ -3,8 +3,8 @@ import { CustomTable, Department, MeterReading, PlantAlert, User } from '../type
 import { ThemeOption } from './SettingsView';
 import { resolveTableEntryConfig } from '../utils/plantUtils';
 import { getDeptDisplayDesc, getDeptDisplayName, Lang, TEXTS } from '../utils/i18n';
+import { Launcher50System, AppLauncherModule } from './Launcher50System';
 import {
-  Activity,
   Droplet,
   Zap,
   Gauge,
@@ -12,7 +12,20 @@ import {
   TrendingUp,
   ShieldCheck,
   Clock,
-  Server
+  FlaskConical,
+  Filter,
+  Waves,
+  Cpu,
+  Droplets,
+  Users,
+  PenTool,
+  Receipt,
+  Warehouse,
+  Wrench,
+  Sparkles,
+  BookOpen,
+  QrCode,
+  MessageCircle,
 } from 'lucide-react';
 
 interface ExecutiveDashboardProps {
@@ -26,6 +39,20 @@ interface ExecutiveDashboardProps {
   activeTheme?: ThemeOption;
   currentStyle?: string;
   lang?: Lang;
+  savedLauncherId?: number;
+  launcherLayout?: string;
+  canViewReports?: boolean;
+  canViewDesign?: boolean;
+  canViewUsers?: boolean;
+  canViewBackup?: boolean;
+  canViewSettings?: boolean;
+  openWorkOrdersCount?: number;
+  overdueMaintenanceCount?: number;
+  pendingHandoversCount?: number;
+  onOpenQrCenter?: () => void;
+  onOpenWhatsAppSummary?: () => void;
+  aiEnabled?: boolean;
+  onToggleAi?: () => void;
 }
 
 interface KpiMetric {
@@ -65,6 +92,17 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   onNavigate,
   activeTheme,
   lang = 'ar',
+  savedLauncherId = 1,
+  launcherLayout,
+  canViewReports = true,
+  canViewUsers = false,
+  openWorkOrdersCount = 0,
+  overdueMaintenanceCount = 0,
+  pendingHandoversCount = 0,
+  onOpenQrCenter,
+  onOpenWhatsAppSummary,
+  aiEnabled = true,
+  onToggleAi,
 }) => {
   const t = TEXTS[lang];
   const activeAlerts = alerts.filter((a) => !a.resolved);
@@ -260,87 +298,287 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   }, [customTables, readings]);
 
   const cardBg = activeTheme ? activeTheme.card : '#131c29';
+  const cardAltBg = activeTheme ? activeTheme.cardAlt : '#0e1724';
+  const borderCol = activeTheme ? activeTheme.border : '#1f3347';
+  const textCol = activeTheme ? activeTheme.text : '#f1f5f9';
+  const mutedCol = activeTheme ? activeTheme.muted : '#94a3b8';
   const accentColor = activeTheme ? activeTheme.accent : '#00b4d8';
   const accentText = activeTheme?.accentText || '#ffffff';
+  const isLight = activeTheme?.mode === 'light';
 
   const formatNum = (val: number | null) =>
     val === null ? '—' : val.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-  return (
-    <div className="space-y-3 max-w-7xl mx-auto p-2 sm:p-3 text-xs min-h-full">
+  const getDeptIconEl = (iconName: string) => {
+    const cls = 'w-5 h-5';
+    switch (iconName) {
+      case 'FlaskConical': return <FlaskConical className={cls} />;
+      case 'Filter': return <Filter className={cls} />;
+      case 'Waves': return <Waves className={cls} />;
+      case 'Cpu': return <Cpu className={cls} />;
+      case 'Droplets': return <Droplets className={cls} />;
+      case 'Users': return <Users className={cls} />;
+      case 'PenTool': return <PenTool className={cls} />;
+      case 'Receipt': return <Receipt className={cls} />;
+      case 'Warehouse': return <Warehouse className={cls} />;
+      case 'Wrench': return <Wrench className={cls} />;
+      case 'Zap': return <Zap className={cls} />;
+      default: return <Droplet className={cls} />;
+    }
+  };
+
+  const launcherModules: AppLauncherModule[] = useMemo(() => {
+    const list: AppLauncherModule[] = [];
+
+    // 1. All visible operational departments assigned to this user (excluding Design & Engineering)
+    departments
+      .filter((dept) => dept.id !== 'design')
+      .forEach((dept) => {
+        const deptReadings = readings.filter((r) => r.departmentId === dept.id);
+        const latestReading = deptReadings[0];
+        list.push({
+          id: `dept-${dept.id}`,
+          title: getDeptDisplayName(dept, lang),
+          desc: getDeptDisplayDesc(dept, lang),
+          icon: dept.image || getDeptIconEl(dept.icon),
+          badge: dept.unitCount > 1 ? `${dept.code} • ${dept.unitCount}` : dept.code,
+          statusLabel: latestReading
+            ? latestReading.status === 'normal'
+              ? t.normal
+              : t.warning
+            : t.active,
+          statusTone: latestReading ? latestReading.status : 'normal',
+          onClick: () => {
+            onSelectDepartment(dept.id);
+            onNavigate('department');
+          },
+        });
+      });
+
+    // 2. Remaining core plant tools
+    list.push({
+      id: 'mod-maintenance',
+      title: lang === 'en' ? 'Maintenance, CIP & Stock' : 'الصيانة الدورية والـ CIP والمخزن',
+      desc:
+        lang === 'en'
+          ? 'CIP schedule, filter changes & automatic spare-part deduction'
+          : 'جدول غسيل الأغشية وتغيير الفلاتر وخصم قطع الغيار تلقائياً',
+      icon: <Wrench className="w-5 h-5" />,
+      badge: 'CIP',
+      onClick: () => onNavigate('maintenance'),
+    });
+
+    list.push({
+      id: 'mod-workorders',
+      title: lang === 'en' ? 'Fault Tickets & Work Orders' : 'بلاغات الأعطال وأوامر العمل',
+      desc:
+        lang === 'en'
+          ? 'Report faults with photos, track repairs & downtime'
+          : 'رفع الأعطال بالصور ومتابعة الإصلاح وزمن التوقف',
+      icon: <AlertTriangle className="w-5 h-5" />,
+      badge: openWorkOrdersCount > 0 ? `${openWorkOrdersCount}` : undefined,
+      statusLabel: openWorkOrdersCount > 0 ? (lang === 'en' ? 'Open' : 'مفتوح') : undefined,
+      statusTone: openWorkOrdersCount > 0 ? 'warning' : 'normal',
+      onClick: () => onNavigate('work-orders'),
+    });
+
+    list.push({
+      id: 'mod-energy',
+      title: lang === 'en' ? 'Energy (SEC) & Water Cost' : 'كفاءة الطاقة وتكلفة الم³',
+      desc:
+        lang === 'en'
+          ? 'Auto kWh/m³ efficiency & cost per cubic meter'
+          : 'حساب استهلاك الكهرباء لكل م³ ومقارنة كفاءة الوحدات',
+      icon: <Zap className="w-5 h-5" />,
+      badge: 'SEC',
+      onClick: () => onNavigate('energy-cost'),
+    });
+
+    list.push({
+      id: 'mod-ai',
+      title: t.aiAssistant,
+      desc: lang === 'en' ? 'Smart diagnostics, troubleshooting & operational Q&A' : 'تشخيص ذكي للأعطال وتحليل القراءات والإجابة الفورية',
+      icon: <Sparkles className="w-5 h-5" />,
+      badge: 'AI',
+      onClick: () => onNavigate('ai-assistant'),
+    });
+
+    return list;
+  }, [
+    departments,
+    readings,
+    lang,
+    t,
+    canViewUsers,
+    openWorkOrdersCount,
+    onSelectDepartment,
+    onNavigate,
+  ]);
+
+  const positiveTone = isLight ? '#047857' : '#34d399';
+
+  const kpiHeader = (
+    <div className="space-y-3 text-xs">
       {/* Welcome Banner - Compact */}
       <div
-        className="p-3 rounded-xl border shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 transition-colors duration-300"
-        style={{ backgroundColor: cardBg, borderColor: `${accentColor}33` }}
+        className="p-3 rounded-xl border shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 transition-colors duration-300"
+        style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
       >
         <div className="flex items-center gap-2.5">
           <div
-            data-keep-white="true"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-xs shadow"
+            className="w-9 h-9 rounded-lg flex items-center justify-center font-black text-xs shadow shrink-0"
             style={{ backgroundColor: accentColor, color: accentText }}
           >
             {currentUser.name.charAt(0)}
           </div>
           <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-white text-xs">{currentUser.name}</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-bold text-xs sm:text-sm" style={{ color: textCol }}>
+                {currentUser.name}
+              </span>
               <span
-                className="px-1.5 py-0.2 rounded text-[9px] font-semibold border"
-                style={{ backgroundColor: `${accentColor}22`, borderColor: `${accentColor}66`, color: accentColor }}
+                className="px-2 py-0.5 rounded text-[10px] font-bold border"
+                style={{
+                  backgroundColor: isLight ? `${accentColor}16` : `${accentColor}22`,
+                  borderColor: `${accentColor}55`,
+                  color: accentColor,
+                }}
               >
                 {currentUser.title}
               </span>
             </div>
-            <p className="text-[10px] text-slate-400">{t.dashSubtitle}</p>
+            <p className="text-[10px] mt-0.5" style={{ color: mutedCol }}>
+              {t.dashSubtitle}
+            </p>
           </div>
         </div>
-        <button
-          onClick={() => onNavigate('reports')}
-          data-keep-white="true"
-          className="px-2.5 py-1 text-white text-[10px] font-semibold rounded-lg shadow transition flex items-center gap-1 shrink-0"
-          style={{ backgroundColor: accentColor, color: accentText }}
-        >
-          <TrendingUp className="w-3 h-3" />
-          <span>{t.reportsArchive}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {canViewReports && (
+            <button
+              onClick={() => onNavigate('reports')}
+              className="px-2.5 py-1.5 text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0 hover:opacity-90"
+              style={{ backgroundColor: accentColor, color: accentText }}
+            >
+              <TrendingUp className="w-3 h-3" />
+              <span>{t.reportsArchive}</span>
+            </button>
+          )}
+          <button
+            onClick={() => onNavigate('library')}
+            className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+          >
+            <BookOpen className="w-3 h-3" />
+            <span>{lang === 'en' ? 'Public Library' : 'المكتبة العامة'}</span>
+          </button>
+          {canViewUsers && (
+            <button
+              onClick={() => onNavigate('users')}
+              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+            >
+              <Users className="w-3 h-3" />
+              <span>{t.usersPermissions}</span>
+            </button>
+          )}
+          {onOpenWhatsAppSummary && (
+            <button
+              onClick={onOpenWhatsAppSummary}
+              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+            >
+              <MessageCircle className="w-3 h-3" />
+              <span>{lang === 'en' ? 'WhatsApp' : 'ملخص واتساب'}</span>
+            </button>
+          )}
+          {onOpenQrCenter && (
+            <button
+              onClick={onOpenQrCenter}
+              className="px-2.5 py-1.5 border text-[10px] font-bold rounded-lg transition flex items-center gap-1 shrink-0 hover:opacity-90"
+              style={{
+                backgroundColor: cardAltBg,
+                borderColor: `${accentColor}77`,
+                color: accentColor,
+              }}
+            >
+              <QrCode className="w-3 h-3" />
+              <span>QR</span>
+            </button>
+          )}
+
+          {/* AI Assistant Quick Toggle Button on Home Page (Two Colors: Emerald for Open, Rose for Closed) */}
+          {onToggleAi && (
+            <button
+              type="button"
+              onClick={onToggleAi}
+              className={`px-2.5 py-1.5 text-[10px] font-bold rounded-lg shadow-sm transition flex items-center gap-1.5 shrink-0 border ${
+                aiEnabled
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/50 shadow-emerald-700/20'
+                  : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400/50 shadow-rose-900/20'
+              }`}
+              title={
+                lang === 'en'
+                  ? (aiEnabled ? 'AI Assistant is Open (click to close)' : 'AI Assistant is Closed (click to open)')
+                  : (aiEnabled ? 'المساعد الذكي: مفتوح (انقر للقفل)' : 'المساعد الذكي: مقفل (انقر للفتح)')
+              }
+            >
+              <Sparkles className={`w-3 h-3 ${aiEnabled ? 'animate-pulse text-emerald-200' : 'text-rose-200'}`} />
+              <span>
+                {lang === 'en'
+                  ? (aiEnabled ? 'AI: Open' : 'AI: Closed')
+                  : (aiEnabled ? 'المساعد: مفتوح' : 'المساعد: مقفل')}
+              </span>
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  aiEnabled ? 'bg-white animate-ping' : 'bg-rose-200 opacity-70'
+                }`}
+              />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards Grid - Real Data from Deployed Tables */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div
-          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: `${accentColor}25` }}
+          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-slate-400">{t.kpiProduction}</span>
-            <div className="p-1 rounded text-white" style={{ backgroundColor: `${accentColor}33` }}>
-              <Droplet className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+              {t.kpiProduction}
+            </span>
+            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Droplet className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black text-white tabular-nums">
+          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.production.value)}{' '}
-            <span className="text-[10px] font-normal text-slate-400">{kpis.production.unit}</span>
+            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+              {kpis.production.unit}
+            </span>
           </div>
-          <div className="mt-0.5 text-[9px] text-emerald-400 font-medium truncate" title={kpis.production.source}>
+          <div className="mt-0.5 text-[9px] font-semibold truncate" style={{ color: positiveTone }} title={kpis.production.source}>
             {kpis.production.source ? `${t.fromLabel} ${kpis.production.source}` : t.noProdReading}
           </div>
         </div>
 
         <div
-          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: `${accentColor}25` }}
+          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-slate-400">{t.kpiSalinity}</span>
-            <div className="p-1 rounded text-white" style={{ backgroundColor: `${accentColor}33` }}>
-              <Gauge className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+              {t.kpiSalinity}
+            </span>
+            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Gauge className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black text-white tabular-nums">
+          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.salinity.value)}{' '}
-            <span className="text-[10px] font-normal text-slate-400">{kpis.salinity.unit}</span>
+            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+              {kpis.salinity.unit}
+            </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] text-emerald-400 font-medium truncate" title={kpis.salinity.source}>
+          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold truncate" style={{ color: positiveTone }} title={kpis.salinity.source}>
             <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
             <span className="truncate">
               {kpis.salinity.source
@@ -351,20 +589,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
 
         <div
-          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: `${accentColor}25` }}
+          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-slate-400">{t.kpiEnergy}</span>
-            <div className="p-1 rounded text-white" style={{ backgroundColor: `${accentColor}33` }}>
-              <Zap className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+              {t.kpiEnergy}
+            </span>
+            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Zap className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black text-white tabular-nums">
+          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.energy.value)}{' '}
-            <span className="text-[10px] font-normal text-slate-400">{kpis.energy.unit}</span>
+            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+              {kpis.energy.unit}
+            </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] text-slate-400 font-medium truncate" title={kpis.energy.source}>
+          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold truncate" style={{ color: mutedCol }} title={kpis.energy.source}>
             <Clock className="w-2.5 h-2.5 shrink-0" />
             <span className="truncate">
               {kpis.specificEnergy !== null
@@ -377,115 +619,119 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
 
         <div
-          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: `${accentColor}25` }}
+          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] text-slate-400">{t.kpiAlerts}</span>
-            <div className="p-1 rounded text-white" style={{ backgroundColor: `${accentColor}33` }}>
-              <AlertTriangle className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+              {t.kpiAlerts}
+            </span>
+            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <AlertTriangle className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black text-white tabular-nums">
-            {activeAlerts.length} <span className="text-[10px] font-normal text-slate-400">{t.alertWord}</span>
+          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
+            {activeAlerts.length}{' '}
+            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+              {t.alertWord}
+            </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-medium" style={{ color: accentColor }}>
+          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold" style={{ color: accentColor }}>
             <span>{t.maintenanceFollow}</span>
           </div>
         </div>
       </div>
 
+      {/* Operational Readiness Strip */}
+      {(openWorkOrdersCount > 0 || overdueMaintenanceCount > 0 || pendingHandoversCount > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {openWorkOrdersCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('work-orders')}
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                isLight
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'en' ? `${openWorkOrdersCount} Open Work Orders` : `${openWorkOrdersCount} أوامر عمل مفتوحة`}
+              </span>
+            </button>
+          )}
+          {overdueMaintenanceCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('maintenance')}
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                isLight
+                  ? 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'en' ? `${overdueMaintenanceCount} Overdue CIP/Maint` : `${overdueMaintenanceCount} مهام صيانة/CIP متأخرة`}
+              </span>
+            </button>
+          )}
+          {pendingHandoversCount > 0 && (
+            <button
+              type="button"
+              onClick={() => departments[0] && onSelectDepartment(departments[0].id)}
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                isLight
+                  ? 'bg-cyan-50 border-cyan-300 text-cyan-800 hover:bg-cyan-100'
+                  : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'en' ? `${pendingHandoversCount} Pending Shift Handovers` : `${pendingHandoversCount} تسليم وردية بانتظار الاعتماد`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Active Alerts Banner if any */}
       {activeAlerts.length > 0 && (
-        <div className="bg-amber-950/40 border border-amber-900/50 p-2.5 rounded-xl text-amber-200 flex items-center justify-between gap-2">
+        <div
+          className={`border p-2.5 rounded-xl flex items-center justify-between gap-2 ${
+            isLight
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-amber-950/40 border-amber-900/50 text-amber-200'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 animate-bounce" />
+            <AlertTriangle className={`w-4 h-4 shrink-0 animate-bounce ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
             <div className="text-[11px]">
-              <span className="font-bold text-amber-100">{t.criticalAlert} </span>
+              <span className={`font-bold ${isLight ? 'text-amber-950' : 'text-amber-100'}`}>{t.criticalAlert} </span>
               <span>{activeAlerts[0].message}</span>
             </div>
           </div>
           <button
             onClick={() => onNavigate('ai-assistant')}
-            data-keep-white="true"
             className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-medium shrink-0 transition"
           >
             {t.aiBtn}
           </button>
         </div>
       )}
-
-      {/* Departments Overview Section (2 Columns) */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
-            <Server className="w-3.5 h-3.5" style={{ color: accentColor }} />
-            <span>{t.plantDepts} ({departments.length} {t.deptWordCount})</span>
-          </h3>
-          <span className="text-[10px] text-slate-400">{t.twoColView}</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {departments.map((dept) => {
-            const deptReadings = readings.filter((r) => r.departmentId === dept.id);
-            const latestReading = deptReadings[0];
-            return (
-              <div
-                key={dept.id}
-                onClick={() => {
-                  onSelectDepartment(dept.id);
-                  onNavigate('department');
-                }}
-                className="border p-3 rounded-xl shadow-sm cursor-pointer transition group"
-                style={{ backgroundColor: cardBg, borderColor: `${accentColor}33` }}
-              >
-                <div className="flex items-start justify-between mb-1.5">
-                  <div>
-                    <span
-                      className="text-[9px] font-semibold px-1.5 py-0.5 rounded border"
-                      style={{ backgroundColor: `${accentColor}22`, borderColor: `${accentColor}66`, color: accentColor }}
-                    >
-                      {dept.code}
-                    </span>
-                    <h4 className="font-bold text-white text-xs mt-1 transition">
-                      {getDeptDisplayName(dept, lang)}
-                    </h4>
-                  </div>
-                  <span className="text-[9px] px-1.5 py-0.5 bg-slate-800 text-slate-300 rounded border border-slate-700">
-                    {dept.unitCount > 1 ? `${dept.unitCount} ${t.unitsWord}` : t.unitWord}
-                  </span>
-                </div>
-
-                <p className="text-[10px] text-slate-400 line-clamp-1 mb-2">
-                  {getDeptDisplayDesc(dept, lang)}
-                </p>
-
-                <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px]">
-                  <div className="flex items-center gap-1 text-slate-300">
-                    <Activity className="w-3 h-3" style={{ color: accentColor }} />
-                    <span>
-                      {latestReading
-                        ? `${t.lastReading} ${new Date(latestReading.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                        : t.noReadings}
-                    </span>
-                  </div>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-medium ${
-                      latestReading?.status === 'warning'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : latestReading?.status === 'critical'
-                        ? 'bg-rose-500/20 text-rose-300'
-                        : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
-                  >
-                    {latestReading ? (latestReading.status === 'normal' ? t.normal : t.warning) : t.active}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
     </div>
+  );
+
+  return (
+    <Launcher50System
+      currentUserRole={currentUser.role}
+      modules={launcherModules}
+      savedLauncherId={savedLauncherId}
+      launcherLayout={launcherLayout}
+      activeTheme={activeTheme}
+      lang={lang}
+      headerSlot={kpiHeader}
+    />
   );
 };

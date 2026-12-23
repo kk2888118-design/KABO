@@ -2,17 +2,25 @@ import jsPDF from 'jspdf';
 import * as XLSX from 'xlsx';
 import { MeterReading, Department, User } from '../types';
 
-// Web Audio API Singleton Engine (reliably unlocks on desktop & mobile browsers)
+// =========================================================================
+// Dual Audio Engine: HTML5 PCM WAV <audio> + Web Audio API fallback
+// Works reliably across Android Chrome, iOS Safari, Desktop, and iframes.
+// =========================================================================
 let sharedAudioCtx: AudioContext | null = null;
 let sirenTimer: number | null = null;
 let sirenOscPrimary: OscillatorNode | null = null;
 let sirenOscSecondary: OscillatorNode | null = null;
 let sirenGain: GainNode | null = null;
+let sirenAudioEl: HTMLAudioElement | null = null;
 let sirenActive = false;
+let audioUnlocked = false;
+const wavUrlCache = new Map<string, string>();
 
 function getAudioContext(): AudioContext | null {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
     if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
       sharedAudioCtx = new AudioCtx();
@@ -23,24 +31,177 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
-/** Unlocks and resumes the shared AudioContext on a user gesture (required by Chrome/Safari/Android). */
-export async function unlockAudio(): Promise<boolean> {
-  const ctx = getAudioContext();
-  if (!ctx) return false;
-  try {
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
-    }
-    // Play a near-silent tick to fully unlock iOS Safari audio output
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
-    return ctx.state === 'running';
-  } catch {
-    return false;
+/** Encodes mono floating-point PCM samples (-1..1) into a playable WAV Blob URL. */
+function encodeWavBlobUrl(samples: Float32Array, sampleRate = 22050): string {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
+  const blob = new Blob([buffer], { type: 'audio/wav' });
+  return URL.createObjectURL(blob);
+}
+
+function getWavUrl(kind: 'emergency' | 'warning' | 'announcement' | 'alert_critical' | 'alert_warning' | 'alert_test' | 'alert_success' | 'silent'): string {
+  const cached = wavUrlCache.get(kind);
+  if (cached) return cached;
+
+  const sr = 22050;
+  let duration = 0.05;
+  if (kind === 'emergency') duration = 1.4;
+  else if (kind === 'warning') duration = 1.0;
+  else if (kind === 'announcement') duration = 1.5;
+  else if (kind === 'alert_critical') duration = 0.95;
+  else if (kind === 'alert_warning') duration = 0.5;
+  else if (kind === 'alert_test') duration = 0.55;
+  else if (kind === 'alert_success') duration = 0.35;
+
+  const total = Math.floor(sr * duration);
+  const samples = new Float32Array(total);
+  let phase = 0;
+
+  for (let i = 0; i < total; i++) {
+    const t = i / sr;
+    let freq = 440;
+    let amp = 0;
+
+    if (kind === 'emergency') {
+      // Loud industrial klaxon sweep (620Hz <-> 1380Hz) with rich harmonic grit
+      const cycle = t / duration;
+      const tri = cycle < 0.5 ? cycle * 2 : 2 - cycle * 2;
+      freq = 620 + tri * 760;
+      phase += (2 * Math.PI * freq) / sr;
+      const wave = 0.65 * Math.sin(phase) + 0.25 * Math.sin(phase * 2) + 0.1 * Math.sign(Math.sin(phase));
+      samples[i] = wave * 0.85;
+      continue;
+    } else if (kind === 'warning') {
+      // Urgent alternating high-low plant alarm
+      const isHigh = t < 0.44;
+      const isGap = t > 0.88;
+      freq = isHigh ? 820 : 520;
+      amp = isGap ? 0.02 : 0.72;
+      phase += (2 * Math.PI * freq) / sr;
+      const wave = 0.7 * Math.sin(phase) + 0.3 * Math.sign(Math.sin(phase));
+      samples[i] = wave * amp;
+      continue;
+    } else if (kind === 'announcement') {
+      // Crisp double chime followed by short pause
+      if (t < 0.28) {
+        freq = 587.33;
+        amp = 0.55 * Math.exp(-t * 3.5);
+      } else if (t < 1.0) {
+        freq = 880;
+        amp = 0.6 * Math.exp(-(t - 0.28) * 3.2);
+      }
+      phase += (2 * Math.PI * freq) / sr;
+      samples[i] = Math.sin(phase) * amp;
+      continue;
+    } else if (kind === 'alert_critical') {
+      const p = t % 0.31;
+      if (p < 0.24) {
+        freq = 1040 - (p / 0.24) * 440;
+        amp = 0.78;
+      }
+      phase += (2 * Math.PI * freq) / sr;
+      samples[i] = (0.65 * Math.sin(phase) + 0.35 * Math.sign(Math.sin(phase))) * amp;
+      continue;
+    } else if (kind === 'alert_warning') {
+      if (t < 0.2) {
+        freq = 660;
+        amp = 0.62 * Math.exp(-t * 4);
+      } else if (t >= 0.22 && t < 0.48) {
+        freq = 494;
+        amp = 0.62 * Math.exp(-(t - 0.22) * 4);
+      }
+      phase += (2 * Math.PI * freq) / sr;
+      samples[i] = Math.sin(phase) * amp;
+      continue;
+    } else if (kind === 'alert_test') {
+      if (t < 0.16) {
+        freq = 523.25;
+        amp = 0.58 * Math.exp(-t * 4);
+      } else if (t < 0.32) {
+        freq = 659.25;
+        amp = 0.58 * Math.exp(-(t - 0.16) * 4);
+      } else {
+        freq = 783.99;
+        amp = 0.65 * Math.exp(-(t - 0.32) * 3.5);
+      }
+      phase += (2 * Math.PI * freq) / sr;
+      samples[i] = Math.sin(phase) * amp;
+      continue;
+    } else if (kind === 'alert_success') {
+      if (t < 0.13) {
+        freq = 587.33;
+        amp = 0.48 * Math.exp(-t * 6);
+      } else {
+        freq = 783.99;
+        amp = 0.5 * Math.exp(-(t - 0.13) * 5);
+      }
+      phase += (2 * Math.PI * freq) / sr;
+      samples[i] = Math.sin(phase) * amp;
+      continue;
+    }
+    samples[i] = 0;
+  }
+
+  const url = encodeWavBlobUrl(samples, sr);
+  wavUrlCache.set(kind, url);
+  return url;
+}
+
+/** Unlocks and resumes both Web Audio API and HTML5 Audio on a user gesture (Chrome/Safari/Android). */
+export async function unlockAudio(): Promise<boolean> {
+  let ok = false;
+  const ctx = getAudioContext();
+  if (ctx) {
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+      ok = ctx.state === 'running';
+    } catch {
+      // Ignore Web Audio unlock failure
+    }
+  }
+  try {
+    if (!audioUnlocked && typeof Audio !== 'undefined') {
+      const silentEl = new Audio(getWavUrl('silent'));
+      silentEl.volume = 0.01;
+      await silentEl.play().catch(() => undefined);
+      silentEl.pause();
+      audioUnlocked = true;
+      ok = true;
+    }
+  } catch {
+    // Ignore HTML5 Audio unlock failure
+  }
+  return ok;
 }
 
 function scheduleTone(
@@ -73,6 +234,28 @@ function scheduleTone(
 export async function playAlertSound(
   type: 'warning' | 'critical' | 'success' | 'test' = 'warning'
 ): Promise<boolean> {
+  // 1. Primary: HTML5 PCM WAV Audio (works reliably on mobile & desktop)
+  try {
+    if (typeof Audio !== 'undefined') {
+      const wavKey =
+        type === 'critical'
+          ? 'alert_critical'
+          : type === 'warning'
+          ? 'alert_warning'
+          : type === 'test'
+          ? 'alert_test'
+          : 'alert_success';
+      const el = new Audio(getWavUrl(wavKey));
+      el.volume = 1.0;
+      await el.play();
+      audioUnlocked = true;
+      return true;
+    }
+  } catch {
+    // Fall back to Web Audio API below
+  }
+
+  // 2. Fallback: Web Audio API oscillators
   const ctx = getAudioContext();
   if (!ctx) return false;
   try {
@@ -80,23 +263,19 @@ export async function playAlertSound(
       await ctx.resume();
     }
     if (type === 'critical') {
-      // Double sharp alarm pulse
-      scheduleTone(ctx, 980, 520, 0, 0.26, 0.38, 'sawtooth');
-      scheduleTone(ctx, 980, 520, 0.3, 0.26, 0.38, 'sawtooth');
-      scheduleTone(ctx, 1100, 620, 0.6, 0.32, 0.38, 'sawtooth');
+      scheduleTone(ctx, 980, 520, 0, 0.26, 0.45, 'sawtooth');
+      scheduleTone(ctx, 980, 520, 0.3, 0.26, 0.45, 'sawtooth');
+      scheduleTone(ctx, 1100, 620, 0.6, 0.32, 0.45, 'sawtooth');
     } else if (type === 'warning') {
-      // Two-tone attention chime
-      scheduleTone(ctx, 660, 660, 0, 0.18, 0.28, 'triangle');
-      scheduleTone(ctx, 494, 494, 0.2, 0.24, 0.28, 'triangle');
+      scheduleTone(ctx, 660, 660, 0, 0.18, 0.35, 'triangle');
+      scheduleTone(ctx, 494, 494, 0.2, 0.24, 0.35, 'triangle');
     } else if (type === 'test') {
-      // Crisp test melody
-      scheduleTone(ctx, 523.25, 523.25, 0, 0.14, 0.26, 'triangle');
-      scheduleTone(ctx, 659.25, 659.25, 0.14, 0.14, 0.26, 'triangle');
-      scheduleTone(ctx, 783.99, 783.99, 0.28, 0.24, 0.28, 'triangle');
+      scheduleTone(ctx, 523.25, 523.25, 0, 0.14, 0.32, 'triangle');
+      scheduleTone(ctx, 659.25, 659.25, 0.14, 0.14, 0.32, 'triangle');
+      scheduleTone(ctx, 783.99, 783.99, 0.28, 0.24, 0.35, 'triangle');
     } else {
-      // Soft confirmation chime
-      scheduleTone(ctx, 587.33, 587.33, 0, 0.12, 0.2, 'sine');
-      scheduleTone(ctx, 783.99, 783.99, 0.12, 0.18, 0.22, 'sine');
+      scheduleTone(ctx, 587.33, 587.33, 0, 0.12, 0.25, 'sine');
+      scheduleTone(ctx, 783.99, 783.99, 0.12, 0.18, 0.26, 'sine');
     }
     return ctx.state === 'running';
   } catch (e) {
@@ -114,6 +293,15 @@ export function stopSirenSound(): void {
   if (sirenTimer !== null) {
     window.clearInterval(sirenTimer);
     sirenTimer = null;
+  }
+  if (sirenAudioEl) {
+    try {
+      sirenAudioEl.pause();
+      sirenAudioEl.currentTime = 0;
+    } catch {
+      // Ignore pause errors
+    }
+    sirenAudioEl = null;
   }
   try {
     if (sirenGain && sharedAudioCtx && sharedAudioCtx.state === 'running') {
@@ -148,12 +336,54 @@ export function stopSirenSound(): void {
 
 /**
  * Starts a loud, continuous looping industrial siren sound.
- * Returns `true` if audio is actively running, or `false` if browser autoplay blocked it until user taps.
+ * Uses real PCM WAV HTML5 Audio first, with Web Audio API fallback.
  */
 export async function startSirenSound(
   severity: 'emergency' | 'warning' | 'announcement' = 'emergency'
 ): Promise<boolean> {
   stopSirenSound();
+
+  const triggerVibration = () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        if (severity === 'emergency') navigator.vibrate([350, 150, 350, 150, 350]);
+        else if (severity === 'warning') navigator.vibrate([250, 150, 250]);
+        else navigator.vibrate([120]);
+      }
+    } catch {
+      // Ignore vibrate errors
+    }
+  };
+
+  // 1. Primary: Real looping PCM WAV HTML5 <audio> element (loud & works reliably on mobile!)
+  try {
+    if (typeof Audio !== 'undefined') {
+      const audio = new Audio(getWavUrl(severity));
+      audio.loop = true;
+      audio.volume = severity === 'emergency' ? 1.0 : severity === 'warning' ? 0.88 : 0.72;
+      sirenAudioEl = audio;
+      await audio.play();
+      audioUnlocked = true;
+      sirenActive = true;
+      triggerVibration();
+      const vibPeriod = severity === 'emergency' ? 1400 : severity === 'warning' ? 1100 : 1800;
+      sirenTimer = window.setInterval(() => {
+        if (sirenActive) triggerVibration();
+      }, vibPeriod);
+      return true;
+    }
+  } catch {
+    if (sirenAudioEl) {
+      try {
+        sirenAudioEl.pause();
+      } catch {
+        // ignore
+      }
+      sirenAudioEl = null;
+    }
+  }
+
+  // 2. Fallback: Web Audio API oscillators
   const ctx = getAudioContext();
   if (!ctx) return false;
 
@@ -171,7 +401,7 @@ export async function startSirenSound(
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
 
-    const masterVol = severity === 'emergency' ? 0.34 : severity === 'warning' ? 0.25 : 0.18;
+    const masterVol = severity === 'emergency' ? 0.42 : severity === 'warning' ? 0.3 : 0.22;
     gain.gain.setValueAtTime(masterVol, ctx.currentTime);
 
     osc1.type = severity === 'emergency' ? 'sawtooth' : severity === 'warning' ? 'square' : 'triangle';
@@ -185,7 +415,6 @@ export async function startSirenSound(
       if (!sirenActive || !sharedAudioCtx || sharedAudioCtx.state !== 'running') return;
       const now = sharedAudioCtx.currentTime;
       if (severity === 'emergency') {
-        // Classic plant klaxon sweep (620Hz <-> 1320Hz)
         osc1.frequency.cancelScheduledValues(now);
         osc2.frequency.cancelScheduledValues(now);
         osc1.frequency.setValueAtTime(620, now);
@@ -197,7 +426,6 @@ export async function startSirenSound(
         gain.gain.cancelScheduledValues(now);
         gain.gain.setValueAtTime(masterVol, now);
       } else if (severity === 'warning') {
-        // Urgent alternating two-tone alert
         osc1.frequency.setValueAtTime(780, now);
         osc1.frequency.setValueAtTime(520, now + 0.45);
         osc2.frequency.setValueAtTime(390, now);
@@ -205,7 +433,6 @@ export async function startSirenSound(
         gain.gain.setValueAtTime(masterVol, now);
         gain.gain.setValueAtTime(0.02, now + 0.85);
       } else {
-        // Calm announcement attention ping
         osc1.frequency.setValueAtTime(587.33, now);
         osc1.frequency.setValueAtTime(880, now + 0.25);
         osc2.frequency.setValueAtTime(293.66, now);
@@ -213,15 +440,7 @@ export async function startSirenSound(
         gain.gain.setValueAtTime(masterVol, now);
         gain.gain.exponentialRampToValueAtTime(0.005, now + 0.9);
       }
-      try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          if (severity === 'emergency') navigator.vibrate([300, 150, 300, 150, 300]);
-          else if (severity === 'warning') navigator.vibrate([250, 150, 250]);
-          else navigator.vibrate([120]);
-        }
-      } catch {
-        // Ignore vibrate errors
-      }
+      triggerVibration();
     };
 
     osc1.start();

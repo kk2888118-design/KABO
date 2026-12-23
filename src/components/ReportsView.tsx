@@ -16,6 +16,8 @@ import {
   X,
   CheckCircle2,
   Info,
+  AlertTriangle,
+  TrendingUp,
 } from 'lucide-react';
 import {
   exportCustomTableToExcel,
@@ -418,6 +420,83 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Reports & Archive Summary KPI Bar */}
+      {(() => {
+        const approvedCount = archivedTables.filter((a) => a.approved).length;
+        const abnormalReadingsCount = readings.filter((r) => r.status !== 'normal').length;
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div
+              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div>
+                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
+                  {isEn ? 'Archived Snapshots' : 'الجداول المؤرشفة'}
+                </div>
+                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5" style={{ color: textCol }}>
+                  {archivedTables.length}
+                </div>
+              </div>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+                <Archive className="w-4 h-4" />
+              </div>
+            </div>
+
+            <div
+              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div>
+                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
+                  {isEn ? 'Approved Reports' : 'التقارير المعتمدة'}
+                </div>
+                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5 text-emerald-400">
+                  {approvedCount} <span className="text-[11px] font-normal" style={{ color: mutedCol }}>/ {archivedTables.length}</span>
+                </div>
+              </div>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+
+            <div
+              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div>
+                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
+                  {isEn ? 'Operational Readings' : 'القراءات المسجلة'}
+                </div>
+                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5" style={{ color: accentColor }}>
+                  {readings.length}
+                </div>
+              </div>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+
+            <div
+              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div>
+                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
+                  {isEn ? 'Warning & Critical' : 'قراءات تحذير وحرجة'}
+                </div>
+                <div className={`text-lg sm:text-xl font-black tabular-nums mt-0.5 ${abnormalReadingsCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                  {abnormalReadingsCount}
+                </div>
+              </div>
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${abnormalReadingsCount > 0 ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'}`}>
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main Tabs */}
       <div className="flex flex-wrap items-center gap-2">

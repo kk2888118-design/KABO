@@ -1,5 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { Department, MeterReading, User, CustomTable, TableColumn } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Department,
+  DepartmentThresholds,
+  MeterReading,
+  MetricKey,
+  MetricThreshold,
+  User,
+  CustomTable,
+  TableColumn,
+  ShiftHandover,
+} from '../types';
+import { DepartmentChartsPanel } from './DepartmentChartsPanel';
+import { ShiftHandoverPanel } from './ShiftHandoverPanel';
+import { OperatorReadingConsole } from './OperatorReadingConsole';
 import {
   Camera,
   Plus,
@@ -15,7 +28,17 @@ import {
   Clock,
   Lock,
   User as UserIcon,
-  X
+  X,
+  Edit3,
+  Check,
+  Upload,
+  Monitor,
+  Gauge,
+  RefreshCw,
+  ImagePlus,
+  Trash2,
+  TrendingUp,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   applyFormulasToRow,
@@ -42,6 +65,17 @@ interface DepartmentViewProps {
   canCreateReading?: boolean;
   canExportReports?: boolean;
   canManageWarehouse?: boolean;
+  canManageDepartment?: boolean;
+  canEditDepartmentImage?: boolean;
+  onRenameDepartment?: (newName: string) => void;
+  onUpdateDepartmentImage?: (imageDataUrl?: string) => void;
+  thresholds?: DepartmentThresholds;
+  onUpdateThreshold?: (deptId: string, metric: MetricKey, next: MetricThreshold) => void;
+  handovers?: ShiftHandover[];
+  onCreateHandover?: (data: Omit<ShiftHandover, 'id' | 'status' | 'createdAt'>) => void;
+  onAcceptHandover?: (handoverId: string, acceptedBy: string, acceptedNote?: string) => void;
+  currentUserName?: string;
+  aiEnabled?: boolean;
   lang?: Lang;
 }
 
@@ -58,8 +92,21 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
   canCreateReading = true,
   canExportReports = true,
   canManageWarehouse = true,
+  canManageDepartment = false,
+  canEditDepartmentImage = false,
+  onRenameDepartment,
+  onUpdateDepartmentImage,
+  thresholds = {},
+  onUpdateThreshold,
+  handovers = [],
+  onCreateHandover,
+  onAcceptHandover,
+  currentUserName,
+  aiEnabled = true,
   lang = 'ar',
 }) => {
+  const [deptSubTab, setDeptSubTab] = useState<'operations' | 'charts' | 'handover'>('operations');
+  const [opsViewMode, setOpsViewMode] = useState<'both' | 'entry' | 'log'>('both');
   const isEn = lang === 'en';
   const isRtl = lang === 'ar';
   const deptName = getDeptDisplayName(department, lang);
@@ -79,6 +126,73 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
   const [aiAnalysisResult, setAiAnalysisResult] = useState<any>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [isRenamingDept, setIsRenamingDept] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(department.name);
+  const [captureTarget, setCaptureTarget] = useState<'meter' | 'screen'>('meter');
+  const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
+  const [matchedFieldsCount, setMatchedFieldsCount] = useState<number>(0);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const deptImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleDeptImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !canEditDepartmentImage || !onUpdateDepartmentImage) return;
+    if (!file.type.startsWith('image/')) {
+      setInlineError(isEn ? 'Please select a valid image file.' : 'يرجى اختيار ملف صورة صالح.');
+      window.setTimeout(() => setInlineError(null), 2800);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => {
+      setInlineError(isEn ? 'Failed to read the selected image.' : 'تعذّر قراءة الصورة المختارة.');
+      window.setTimeout(() => setInlineError(null), 2800);
+    };
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => {
+        onUpdateDepartmentImage(rawDataUrl);
+        setSuccessNotice(isEn ? 'Unit image updated.' : 'تم تحديث صورة الوحدة بنجاح.');
+        window.setTimeout(() => setSuccessNotice(null), 2200);
+      };
+      img.onload = () => {
+        try {
+          const maxSide = 420;
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            const ratio = Math.min(maxSide / width, maxSide / height);
+            width = Math.max(1, Math.round(width * ratio));
+            height = Math.max(1, Math.round(height * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            onUpdateDepartmentImage(rawDataUrl);
+          } else {
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressed = canvas.toDataURL('image/jpeg', 0.72);
+            onUpdateDepartmentImage(compressed);
+          }
+          setSuccessNotice(isEn ? 'Unit image updated.' : 'تم تحديث صورة الوحدة بنجاح.');
+          window.setTimeout(() => setSuccessNotice(null), 2200);
+        } catch {
+          onUpdateDepartmentImage(rawDataUrl);
+          setSuccessNotice(isEn ? 'Unit image updated.' : 'تم تحديث صورة الوحدة بنجاح.');
+          window.setTimeout(() => setSuccessNotice(null), 2200);
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
 
   const [status, setStatus] = useState<'normal' | 'warning' | 'critical'>('normal');
   const [notes, setNotes] = useState<string>('');
@@ -86,12 +200,6 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
 
   const deptReadings = (Array.isArray(readings) ? readings : []).filter(
     (r) => !!r && typeof r === 'object' && r.departmentId === department.id
-  );
-  const supervisor = (Array.isArray(users) ? users : []).find(
-    (u) => !!u && typeof u === 'object' && u.id === department.supervisorId
-  );
-  const members = (Array.isArray(users) ? users : []).filter(
-    (u) => !!u && typeof u === 'object' && department.memberIds?.includes(u.id)
   );
 
   // Only tables actually deployed to this department (or 'all'), NEVER 'warehouse'
@@ -110,7 +218,9 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
     setTableInputValues({});
     setSelectedUnit(1);
     setInlineError(null);
-  }, [department.id]);
+    setIsRenamingDept(false);
+    setRenameDraft(department.name);
+  }, [department.id, department.name]);
 
   // Keep selectedTableId valid when tables are deployed/recalled/deleted
   const tableIdsKey = deptCustomTables.map((t) => t.id).join(',');
@@ -206,71 +316,177 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
     setTableInputValues({});
   };
 
+  const stopCameraStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCameraStream();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cameraOpen) {
+      stopCameraStream();
+      return;
+    }
+    let cancelled = false;
+    const startCamera = async () => {
+      setCameraError(null);
+      stopCameraStream();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError(
+          isEn
+            ? 'Direct camera stream is unavailable here. Use the device camera button below.'
+            : 'الكاميرا المباشرة غير مدعومة في هذا المتصفح. يمكنك استخدام كاميرا الجهاز مباشرة.'
+        );
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: cameraFacing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => undefined);
+        }
+      } catch {
+        if (!cancelled) {
+          setCameraError(
+            isEn
+              ? 'Camera permission denied or unavailable. Use the device camera or upload a photo.'
+              : 'تعذر الوصول للكاميرا المباشرة (تحقق من الإذن). يمكنك استخدام كاميرا الجهاز أو رفع صورة.'
+          );
+        }
+      }
+    };
+    void startCamera();
+    return () => {
+      cancelled = true;
+      stopCameraStream();
+    };
+  }, [cameraOpen, cameraFacing, isEn]);
+
+  const analyzeImageBase64 = async (base64Image: string) => {
+    setCapturedPreview(base64Image);
+    setAnalyzingImage(true);
+    setAiAnalysisResult(null);
+    setMatchedFieldsCount(0);
+    setInlineError(null);
+
+    const targetLabel =
+      captureTarget === 'screen'
+        ? isEn
+          ? `Control Screen / PLC / HMI (${activeTable?.title || deptName})`
+          : `شاشة التحكم PLC/HMI (${activeTable?.title || deptName})`
+        : isEn
+        ? `Gauge / Meter (${activeTable?.title || `Unit #${selectedUnit}`})`
+        : `عداد قياس (${activeTable?.title || `وحدة رقم ${selectedUnit}`})`;
+
+    try {
+      const res = await fetch('/api/gemini/analyze-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: base64Image,
+          department: deptName,
+          meterType: targetLabel,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.error) {
+        throw new Error(data.error);
+      }
+      if (data.readings) {
+        setAiAnalysisResult(data);
+        const nextInputs = { ...tableInputValues };
+        let filled = 0;
+        const entries: Array<[string[], any]> = [
+          [['pressure', 'ضغط', 'bar', 'psi'], data.readings.pressure],
+          [['flow', 'تدفق', 'm3'], data.readings.flow],
+          [['tds', 'ملوح', 'cond', 'توصيل'], data.readings.tds],
+          [['ph', 'حموض'], data.readings.ph],
+          [['temp', 'حرار'], data.readings.temperature],
+          [['power', 'طاق', 'kw', 'amp', 'أمبير', 'تيار'], data.readings.power],
+          [['recovery', 'استرجاع'], data.readings.recovery],
+        ];
+        tableParameters.forEach((param) => {
+          const hay = `${param.key} ${param.label}`.toLowerCase();
+          for (const [keywords, val] of entries) {
+            if (val !== null && val !== undefined && keywords.some((kw) => hay.includes(kw))) {
+              nextInputs[param.key] = String(val);
+              filled += 1;
+              break;
+            }
+          }
+        });
+        setTableInputValues(nextInputs);
+        setMatchedFieldsCount(filled);
+
+        if (data.status) setStatus(data.status);
+        if (data.notes) setNotes(data.notes);
+        if (soundEnabled && (data.status === 'warning' || data.status === 'critical')) {
+          playAlertSound(data.status);
+        }
+      }
+    } catch (err) {
+      console.error('Image analysis failed:', err);
+      setInlineError(
+        isEn
+          ? 'AI image analysis failed. Please try again.'
+          : 'فشل تحليل الصورة بالذكاء الاصطناعي. يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      setAnalyzingImage(false);
+    }
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
-    reader.onloadend = async () => {
-      const base64Image = reader.result as string;
-      setAnalyzingImage(true);
-      setAiAnalysisResult(null);
-      setInlineError(null);
-
-      try {
-        const res = await fetch('/api/gemini/analyze-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image: base64Image,
-            department: deptName,
-            meterType: activeTable ? activeTable.title : isEn ? `Unit #${selectedUnit}` : `وحدة رقم ${selectedUnit}`,
-          }),
-        });
-
-        const data = await res.json();
-        if (data.readings) {
-          setAiAnalysisResult(data);
-          const nextInputs = { ...tableInputValues };
-          const entries: Array<[string[], any]> = [
-            [['pressure', 'ضغط', 'bar', 'psi'], data.readings.pressure],
-            [['flow', 'تدفق', 'm3'], data.readings.flow],
-            [['tds', 'ملوح'], data.readings.tds],
-            [['ph', 'حموض'], data.readings.ph],
-            [['temp', 'حرار'], data.readings.temperature],
-            [['power', 'طاق', 'kw', 'amp'], data.readings.power],
-            [['recovery', 'استرجاع'], data.readings.recovery],
-          ];
-          tableParameters.forEach((param) => {
-            const hay = `${param.key} ${param.label}`.toLowerCase();
-            for (const [keywords, val] of entries) {
-              if (val !== null && val !== undefined && keywords.some((kw) => hay.includes(kw))) {
-                nextInputs[param.key] = String(val);
-                break;
-              }
-            }
-          });
-          setTableInputValues(nextInputs);
-
-          if (data.status) setStatus(data.status);
-          if (data.notes) setNotes(data.notes);
-          if (soundEnabled && (data.status === 'warning' || data.status === 'critical')) {
-            playAlertSound(data.status);
-          }
-        }
-      } catch (err) {
-        console.error('Image analysis failed:', err);
-        setInlineError(
-          isEn
-            ? 'AI image analysis failed. Please try again.'
-            : 'فشل تحليل الصورة بالذكاء الاصطناعي. يرجى المحاولة مرة أخرى.'
-        );
-      } finally {
-        setAnalyzingImage(false);
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        void analyzeImageBase64(reader.result);
       }
     };
     reader.readAsDataURL(file);
     e.target.value = '';
+  };
+
+  const handleCaptureFrame = () => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) return;
+    const maxWidth = 1280;
+    const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    setCameraOpen(false);
+    stopCameraStream();
+    void analyzeImageBase64(dataUrl);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -383,7 +599,7 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto p-3 sm:p-6">
+    <div className="space-y-3.5 max-w-7xl mx-auto p-3 sm:p-5">
       {successNotice && (
         <div
           className={`fixed bottom-5 ${isRtl ? 'left-5' : 'right-5'} z-[60] flex items-center gap-2 px-4 py-3 rounded-xl border shadow-2xl text-xs font-bold bg-emerald-950/95 border-emerald-700 text-emerald-200`}
@@ -392,36 +608,220 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
           <span>{successNotice}</span>
         </div>
       )}
-      {/* Department Header */}
+      {/* Department Header (compact ~30% smaller) */}
       <div
-        className="p-4 sm:p-6 rounded-2xl border shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors duration-300"
+        className="px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
       >
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span
-              className="px-2.5 py-0.5 rounded-full text-xs font-semibold border"
-              style={{
-                backgroundColor: `${accentColor}22`,
-                borderColor: `${accentColor}66`,
-                color: accentColor,
-              }}
-            >
-              {department.code}
-            </span>
-            <span className="text-xs" style={{ color: mutedCol }}>
-              {isEn ? 'Team: 4 Members + Supervisor' : 'فريق العمل: 4 أعضاء + مشرف'}
-            </span>
+        <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
+          {/* Unit / Department Image Thumbnail (Founder can add/change/remove) */}
+          {(department.image || (canEditDepartmentImage && onUpdateDepartmentImage)) && (
+            <div className="relative shrink-0 group">
+              {canEditDepartmentImage && onUpdateDepartmentImage && (
+                <input
+                  ref={deptImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleDeptImageFile}
+                  className="hidden"
+                />
+              )}
+              {department.image ? (
+                <button
+                  type="button"
+                  disabled={!canEditDepartmentImage || !onUpdateDepartmentImage}
+                  onClick={() => canEditDepartmentImage && deptImageInputRef.current?.click()}
+                  title={
+                    canEditDepartmentImage
+                      ? isEn
+                        ? 'Click to change unit image'
+                        : 'اضغط لتغيير صورة الوحدة'
+                      : deptName
+                  }
+                  className={`relative block w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border shadow-sm transition ${
+                    canEditDepartmentImage ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
+                  }`}
+                  style={{ borderColor: `${accentColor}66`, backgroundColor: cardAltBg }}
+                >
+                  <img
+                    src={department.image}
+                    alt={deptName}
+                    className="w-full h-full object-cover"
+                  />
+                  {canEditDepartmentImage && onUpdateDepartmentImage && (
+                    <span
+                      className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 group-hover:opacity-100 transition"
+                      data-keep-white="true"
+                    >
+                      <Camera className="w-5 h-5 text-white" />
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => deptImageInputRef.current?.click()}
+                  title={isEn ? 'Add unit image' : 'إضافة صورة للوحدة'}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 transition hover:opacity-100 opacity-85"
+                  style={{
+                    borderColor: `${accentColor}88`,
+                    backgroundColor: cardAltBg,
+                    color: accentColor,
+                  }}
+                >
+                  <ImagePlus className="w-6 h-6" />
+                  <span className="text-[10px] font-bold leading-none">
+                    {isEn ? 'Image' : 'صورة'}
+                  </span>
+                </button>
+              )}
+              {department.image && canEditDepartmentImage && onUpdateDepartmentImage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateDepartmentImage(undefined);
+                    setSuccessNotice(isEn ? 'Unit image removed.' : 'تم حذف صورة الوحدة.');
+                    window.setTimeout(() => setSuccessNotice(null), 2200);
+                  }}
+                  title={isEn ? 'Remove image' : 'حذف الصورة'}
+                  className="absolute -top-1.5 -end-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow border border-white/30 transition"
+                  data-keep-white="true"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+              <span
+                className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                style={{
+                  backgroundColor: `${accentColor}22`,
+                  borderColor: `${accentColor}66`,
+                  color: accentColor,
+                }}
+              >
+                {department.code}
+              </span>
+            </div>
+            {isRenamingDept && canManageDepartment && onRenameDepartment ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (renameDraft.trim()) {
+                    onRenameDepartment(renameDraft.trim());
+                    setSuccessNotice(isEn ? 'Department name updated.' : 'تم تحديث اسم القسم بنجاح.');
+                    window.setTimeout(() => setSuccessNotice(null), 2200);
+                  }
+                  setIsRenamingDept(false);
+                }}
+                className="flex flex-wrap items-center gap-1.5 mt-0.5"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border text-xs font-bold focus:outline-none min-w-[180px]"
+                  style={{ backgroundColor: cardAltBg, borderColor: accentColor, color: textCol }}
+                />
+                <button
+                  type="submit"
+                  className="p-1.5 rounded-lg text-white transition"
+                  style={{ backgroundColor: accentColor }}
+                  title={isEn ? 'Save name' : 'حفظ الاسم'}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameDraft(department.name);
+                    setIsRenamingDept(false);
+                  }}
+                  className="p-1.5 rounded-lg border transition"
+                  style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+                  title={isEn ? 'Cancel' : 'إلغاء'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-sm sm:text-base font-bold leading-snug" style={{ color: textCol }}>
+                  {deptName}
+                </h2>
+                {canManageDepartment && onRenameDepartment && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameDraft(department.name);
+                      setIsRenamingDept(true);
+                    }}
+                    title={isEn ? 'Rename department' : 'تعديل اسم القسم'}
+                    className="p-1 rounded-md border opacity-75 hover:opacity-100 transition"
+                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
+                  >
+                    <Edit3 className="w-3 h-3" />
+                  </button>
+                )}
+                {canEditDepartmentImage && onUpdateDepartmentImage && (
+                  <button
+                    type="button"
+                    onClick={() => deptImageInputRef.current?.click()}
+                    title={
+                      department.image
+                        ? isEn
+                          ? 'Change unit image'
+                          : 'تغيير صورة الوحدة'
+                        : isEn
+                        ? 'Upload unit image'
+                        : 'إضافة صورة للوحدة'
+                    }
+                    className="p-1 rounded-md border opacity-75 hover:opacity-100 transition"
+                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
+                  >
+                    <ImagePlus className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
+            <p className="text-[11px] sm:text-xs mt-0.5 leading-snug" style={{ color: mutedCol }}>
+              {deptDesc}
+            </p>
+
+            {/* Assigned Staff & Operators Linked to this Department */}
+            {Array.isArray(users) && users.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+                  {isEn ? 'Assigned Staff:' : 'طاقم العمل المكلف بالقسم:'}
+                </span>
+                {users
+                  .filter((u) => u.departmentId === department.id)
+                  .map((staff) => (
+                    <span
+                      key={staff.id}
+                      className="px-2 py-0.5 rounded-md text-[10px] font-medium border flex items-center gap-1 shadow-xs"
+                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accentColor }} />
+                      <span>{staff.name}</span>
+                      <span className="text-[9px] opacity-75">({staff.role})</span>
+                    </span>
+                  ))}
+                {users.filter((u) => u.departmentId === department.id).length === 0 && (
+                  <span className="text-[10px] italic" style={{ color: mutedCol }}>
+                    {isEn ? 'General Access / No primary' : 'وصول عام / غير محدد'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold" style={{ color: textCol }}>
-            {deptName}
-          </h2>
-          <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
-            {deptDesc}
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {canExportReports && (
             <>
               <button
@@ -430,11 +830,11 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                     ? exportCustomTableToExcel(activeTable.title, activeCols, activeRows)
                     : exportToExcel(deptReadings, [department], `${department.code}_Report.xlsx`)
                 }
-                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow"
+                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold rounded-lg transition flex items-center gap-1 shadow"
                 style={{ color: '#ffffff' }}
                 data-keep-white="true"
               >
-                <FileSpreadsheet className="w-4 h-4" />
+                <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Export Excel' : 'تصدير إكسل'}</span>
               </button>
               <button
@@ -445,10 +845,10 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                     isEn ? `${deptName} Report` : `تقرير ${department.name}`
                   )
                 }
-                className="px-3.5 py-2 border text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow"
+                className="px-2.5 py-1.5 border text-[11px] font-semibold rounded-lg transition flex items-center gap-1 shadow"
                 style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
               >
-                <FileText className="w-4 h-4" style={{ color: accentColor }} />
+                <FileText className="w-3.5 h-3.5" style={{ color: accentColor }} />
                 <span>{isEn ? 'Export PDF' : 'تصدير PDF'}</span>
               </button>
             </>
@@ -460,75 +860,198 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                 setTableInputValues({});
                 setShowAddModal(true);
               }}
-              className="btn-accent px-4 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-lg hover:opacity-90"
+              className="btn-accent px-3 py-1.5 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-md hover:opacity-90"
               style={{ backgroundColor: accentColor, color: accentText }}
               data-keep-white="true"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               <span>{isEn ? 'Add New Reading' : 'إضافة قراءة جديدة'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Staff & Supervisor info box */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div
-          className="border p-4 rounded-2xl transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: borderCol }}
+      {/* Department Sub-Navigation Tabs (Operations / Trend Charts / Shift Handover) */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setDeptSubTab('operations')}
+          className="px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition"
+          style={
+            deptSubTab === 'operations'
+              ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+              : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+          }
         >
-          <div className="text-xs font-medium mb-2" style={{ color: mutedCol }}>
-            {isEn ? 'Department Supervisor' : 'مشرف القسم المسؤول'}
-          </div>
-          <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl border flex items-center justify-center font-bold"
-              style={{
-                backgroundColor: `${accentColor}22`,
-                borderColor: `${accentColor}55`,
-                color: accentColor,
-              }}
-            >
-              {supervisor?.name.charAt(0) || (isEn ? 'S' : 'م')}
-            </div>
-            <div>
-              <div className="font-bold text-sm" style={{ color: textCol }}>
-                {supervisor?.name || (isEn ? 'Unassigned' : 'غير محدد')}
-              </div>
-              <div className="text-xs" style={{ color: mutedCol }}>
-                {supervisor?.title || (isEn ? 'Dept. Supervisor' : 'مشرف القسم')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="border p-4 rounded-2xl md:col-span-2 transition-colors duration-300"
-          style={{ backgroundColor: cardBg, borderColor: borderCol }}
+          <Activity className="w-3.5 h-3.5" />
+          <span>{isEn ? 'Readings & Ops' : 'القراءات والتشغيل'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDeptSubTab('charts')}
+          className="px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition"
+          style={
+            deptSubTab === 'charts'
+              ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+              : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+          }
         >
-          <div className="text-xs font-medium mb-2" style={{ color: mutedCol }}>
-            {isEn ? 'Team Members (4)' : 'أعضاء الفريق (4 أعضاء)'}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {members.map((member) => (
-              <div
-                key={member.id}
-                className="p-2.5 rounded-xl border"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-              >
-                <div className="text-xs font-bold truncate" style={{ color: textCol }}>
-                  {member.name}
-                </div>
-                <div className="text-[10px] truncate mt-0.5" style={{ color: mutedCol }}>
-                  {member.title}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+          <TrendingUp className="w-3.5 h-3.5" />
+          <span>{isEn ? 'Charts & Limits' : 'الرسوم والحدود'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDeptSubTab('handover')}
+          className="px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition"
+          style={
+            deptSubTab === 'handover'
+              ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+              : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+          }
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>{isEn ? 'Shift Handover' : 'تسليم الوردية'}</span>
+          {handovers.filter((h) => h.departmentId === department.id && h.status === 'pending').length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-slate-950">
+              {handovers.filter((h) => h.departmentId === department.id && h.status === 'pending').length}
+            </span>
+          )}
+        </button>
       </div>
 
+      {deptSubTab === 'charts' && (
+        <DepartmentChartsPanel
+          departmentId={department.id}
+          readings={deptReadings}
+          thresholds={thresholds}
+          onUpdateThreshold={onUpdateThreshold || (() => {})}
+          canEditThresholds={canManageDepartment || canCreateReading}
+          cardBg={cardBg}
+          cardAltBg={cardAltBg}
+          borderCol={borderCol}
+          textCol={textCol}
+          mutedCol={mutedCol}
+          accentColor={accentColor}
+          lang={lang}
+        />
+      )}
+
+      {deptSubTab === 'handover' && (
+        <ShiftHandoverPanel
+          departmentId={department.id}
+          departmentName={deptName}
+          currentUserName={currentUserName || users[0]?.name || (isEn ? 'Shift Operator' : 'مشغل الوردية')}
+          handovers={handovers}
+          onCreateHandover={onCreateHandover || (() => {})}
+          onAcceptHandover={onAcceptHandover || (() => {})}
+          canCreate={canCreateReading}
+          cardBg={cardBg}
+          cardAltBg={cardAltBg}
+          borderCol={borderCol}
+          textCol={textCol}
+          mutedCol={mutedCol}
+          accentColor={accentColor}
+          lang={lang}
+        />
+      )}
+
+      {deptSubTab === 'operations' && (
+        <div className="space-y-4">
+          {/* Quick View Mode Bar when a table is deployed and user can log readings */}
+          {activeTable && canCreateReading && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="inline-flex p-1 rounded-xl border"
+                style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
+              >
+                {[
+                  { id: 'both' as const, label: isEn ? 'Entry + Log' : 'الإدخال والسجل معاً' },
+                  { id: 'entry' as const, label: isEn ? 'Entry Focus' : 'نموذج الإدخال فقط' },
+                  { id: 'log' as const, label: isEn ? 'Log Table' : 'سجل القراءات فقط' },
+                ].map((tab) => {
+                  const active = opsViewMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setOpsViewMode(tab.id)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap"
+                      style={
+                        active
+                          ? { backgroundColor: cardBg, color: textCol, boxShadow: '0 1px 2px rgba(0,0,0,0.12)' }
+                          : { color: mutedCol }
+                      }
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px]" style={{ color: mutedCol }}>
+                {isEn
+                  ? 'Press Enter to jump quickly between fields'
+                  : 'اضغط Enter للتنقل السريع بين حقول القراءة'}
+              </span>
+            </div>
+          )}
+
+          {/* Inline Operator Reading Entry Console */}
+          {activeTable && canCreateReading && (opsViewMode === 'both' || opsViewMode === 'entry') && (
+            <OperatorReadingConsole
+              department={department}
+              deptName={deptName}
+              activeTable={activeTable}
+              deptCustomTables={deptCustomTables}
+              activeCols={activeCols}
+              activeRows={activeRows}
+              isRowParamTable={isRowParamTable}
+              paramColId={paramColId}
+              unitColId={unitColId}
+              baseColSet={baseColSet}
+              selectedUnit={selectedUnit}
+              onSelectUnit={setSelectedUnit}
+              onSelectTable={(tid) => {
+                setSelectedTableId(tid);
+                setTableInputValues({});
+              }}
+              onToggleEntryMode={handleToggleEntryMode}
+              tableInputValues={tableInputValues}
+              onChangeInputValues={setTableInputValues}
+              status={status}
+              onChangeStatus={setStatus}
+              recordedBy={recordedBy}
+              onChangeRecordedBy={setRecordedBy}
+              notes={notes}
+              onChangeNotes={setNotes}
+              onSubmit={handleSubmit}
+              inlineError={inlineError}
+              aiEnabled={aiEnabled}
+              analyzingImage={analyzingImage}
+              captureTarget={captureTarget}
+              onChangeCaptureTarget={setCaptureTarget}
+              onOpenCamera={() => setCameraOpen(true)}
+              onUploadImage={handleImageUpload}
+              capturedPreview={capturedPreview}
+              aiAnalysisResult={aiAnalysisResult}
+              matchedFieldsCount={matchedFieldsCount}
+              onClearCapturedPreview={() => {
+                setCapturedPreview(null);
+                setAiAnalysisResult(null);
+                setMatchedFieldsCount(0);
+              }}
+              cardBg={cardBg}
+              cardAltBg={cardAltBg}
+              borderCol={borderCol}
+              textCol={textCol}
+              mutedCol={mutedCol}
+              accentColor={accentColor}
+              accentText={accentText}
+              lang={lang}
+            />
+          )}
+
       {/* Daily Readings Log */}
+      {(!activeTable || !canCreateReading || opsViewMode === 'both' || opsViewMode === 'log') && (
       <div
         className="border rounded-2xl overflow-hidden shadow-xl transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: `${accentColor}38` }}
@@ -557,7 +1080,11 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                   }}
                 >
                   <Lock className="w-3 h-3" style={{ color: accentColor }} />
-                  <span>{isEn ? 'Read-only' : 'للقراءة فقط'}</span>
+                  <span>
+                    {activeTable.lockStructure
+                      ? isEn ? 'Read-only • Structure Locked' : 'للقراءة • الهيكل محمي'
+                      : isEn ? 'Read-only' : 'للقراءة فقط'}
+                  </span>
                 </span>
               )}
               {activeTable && canExportReports && (
@@ -699,6 +1226,15 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                           }}
                         >
                           <div>{c.name}</div>
+                          {(typeof c.min === 'number' || typeof c.max === 'number') && (
+                            <span className="block text-[9px] text-cyan-400/90 font-normal mt-0.5 tabular-nums">
+                              {typeof c.min === 'number' && typeof c.max === 'number'
+                                ? `${c.min} – ${c.max}`
+                                : typeof c.min === 'number'
+                                ? `≥ ${c.min}`
+                                : `≤ ${c.max}`}
+                            </span>
+                          )}
                           {c.formula && (
                             <span className="block text-[9px] text-amber-500 mt-0.5">
                               {isEn ? 'Formula:' : 'معادلة:'} {c.formula}
@@ -778,6 +1314,16 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                             rawVal === undefined || rawVal === null || rawVal === '' ? '—' : String(rawVal);
                           const isStickyBase = isRowParamTable && c.id === paramColId;
                           const isUnitCol = isRowParamTable && !!unitColId && c.id === unitColId;
+                          const numVal =
+                            rawVal !== undefined && rawVal !== null && rawVal !== ''
+                              ? Number(String(rawVal).replace(/,/g, '').trim())
+                              : NaN;
+                          const outOfBounds =
+                            !isStickyBase &&
+                            !isUnitCol &&
+                            Number.isFinite(numVal) &&
+                            ((typeof c.min === 'number' && numVal < c.min) ||
+                              (typeof c.max === 'number' && numVal > c.max));
                           return (
                             <td
                               key={c.id}
@@ -785,13 +1331,31 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                                 isStickyBase ? `sticky z-[5] font-semibold ${isRtl ? 'right-0 border-l' : 'left-0 border-r'}` : ''
                               }`}
                               style={{
-                                backgroundColor: isStickyBase ? cardAltBg : undefined,
+                                backgroundColor: outOfBounds
+                                  ? 'rgba(225, 29, 72, 0.14)'
+                                  : isStickyBase
+                                  ? cardAltBg
+                                  : undefined,
                                 borderColor: borderCol,
-                                color: c.formula ? '#f59e0b' : isUnitCol ? mutedCol : textCol,
-                                fontWeight: c.formula ? 700 : isStickyBase ? 600 : 400,
+                                color: outOfBounds
+                                  ? '#fb7185'
+                                  : c.formula
+                                  ? '#f59e0b'
+                                  : isUnitCol
+                                  ? mutedCol
+                                  : textCol,
+                                fontWeight: outOfBounds || c.formula ? 700 : isStickyBase ? 600 : 400,
                               }}
+                              title={
+                                outOfBounds
+                                  ? isEn
+                                    ? `Out of allowed range (${c.min ?? '—'} .. ${c.max ?? '—'})`
+                                    : `خارج الحد المسموح (${c.min ?? '—'} .. ${c.max ?? '—'})`
+                                  : undefined
+                              }
                             >
                               {formatted}
+                              {outOfBounds && <span className="ms-1 text-[10px]">⚠</span>}
                             </td>
                           );
                         })}
@@ -804,42 +1368,29 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
-      {/* Add Reading Modal */}
+        </div>
+      )}
+
+      {/* Hidden native camera fallback input (always mounted for modal & inline entry) */}
+      <input
+        ref={nativeCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleImageUpload}
+        className="hidden"
+      />
+
       {showAddModal && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-          <div
-            className="border rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
-            style={{ backgroundColor: cardBg, borderColor: `${accentColor}55` }}
-          >
-            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: borderCol }}>
-              <div>
-                <h3 className="text-lg font-bold" style={{ color: textCol }}>
-                  {isEn ? 'Add New Reading to Table' : 'إضافة قراءة جديدة إلى الجدول'}
-                </h3>
-                <p className="text-xs" style={{ color: mutedCol }}>
-                  {deptName}{' '}
-                  {department.unitCount > 1
-                    ? isEn
-                      ? `- Unit #${selectedUnit}`
-                      : `- وحدة رقم ${selectedUnit}`
-                    : ''}
-                </p>
-              </div>
-              <button onClick={() => setShowAddModal(false)} style={{ color: mutedCol }} className="p-1 hover:opacity-80">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {inlineError && (
-              <div className="p-3 bg-rose-950/70 border border-rose-800 rounded-xl text-xs text-rose-200 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{inlineError}</span>
-              </div>
-            )}
-
+          <div className="max-w-4xl w-full max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl">
             {!activeTable ? (
-              <div className="p-6 text-center space-y-3 rounded-xl border border-dashed" style={{ borderColor: borderCol, backgroundColor: cardAltBg }}>
+              <div
+                className="border rounded-2xl p-6 text-center space-y-3"
+                style={{ borderColor: borderCol, backgroundColor: cardBg }}
+              >
                 <Archive className="w-9 h-9 mx-auto opacity-50" style={{ color: accentColor }} />
                 <div className="text-sm font-bold" style={{ color: textCol }}>
                   {isEn ? 'No table deployed to this department yet' : 'لا يوجد جدول مُنزَّل لهذا القسم حالياً'}
@@ -853,7 +1404,7 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                   <button
                     onClick={() => setShowAddModal(false)}
                     className="px-4 py-2 rounded-xl text-xs border"
-                    style={{ backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }}
+                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
                   >
                     {isEn ? 'Close' : 'إغلاق'}
                   </button>
@@ -873,269 +1424,173 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                 </div>
               </div>
             ) : (
-              <>
-                {/* AI Image Scanner */}
-                <div
-                  className="border p-3.5 rounded-xl"
-                  style={{ backgroundColor: cardAltBg, borderColor: `${accentColor}55` }}
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
-                      <span className="font-bold text-xs sm:text-sm" style={{ color: accentColor }}>
-                        {isEn ? 'AI Gauge Photo Scanner' : 'استخراج القراءات بالصور (الذكاء الاصطناعي)'}
-                      </span>
-                    </div>
-                    {analyzingImage && (
-                      <div className="flex items-center gap-1.5 text-xs" style={{ color: accentColor }}>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>{isEn ? 'Analyzing...' : 'جاري التحليل...'}</span>
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-[11px] mb-2.5" style={{ color: mutedCol }}>
-                    {isEn
-                      ? 'Upload a gauge photo to auto-fill matching fields in the selected table.'
-                      : 'ارفع صورة العداد وسيتم ملء الحقول المطابقة تلقائياً داخل الجدول المختار.'}
-                  </p>
-                  <label
-                    className="btn-accent inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shadow transition hover:opacity-90"
+              <OperatorReadingConsole
+                department={department}
+                deptName={deptName}
+                activeTable={activeTable}
+                deptCustomTables={deptCustomTables}
+                activeCols={activeCols}
+                activeRows={activeRows}
+                isRowParamTable={isRowParamTable}
+                paramColId={paramColId}
+                unitColId={unitColId}
+                baseColSet={baseColSet}
+                selectedUnit={selectedUnit}
+                onSelectUnit={setSelectedUnit}
+                onSelectTable={(tid) => {
+                  setSelectedTableId(tid);
+                  setTableInputValues({});
+                }}
+                onToggleEntryMode={handleToggleEntryMode}
+                tableInputValues={tableInputValues}
+                onChangeInputValues={setTableInputValues}
+                status={status}
+                onChangeStatus={setStatus}
+                recordedBy={recordedBy}
+                onChangeRecordedBy={setRecordedBy}
+                notes={notes}
+                onChangeNotes={setNotes}
+                onSubmit={handleSubmit}
+                inlineError={inlineError}
+                aiEnabled={aiEnabled}
+                analyzingImage={analyzingImage}
+                captureTarget={captureTarget}
+                onChangeCaptureTarget={setCaptureTarget}
+                onOpenCamera={() => setCameraOpen(true)}
+                onUploadImage={handleImageUpload}
+                capturedPreview={capturedPreview}
+                aiAnalysisResult={aiAnalysisResult}
+                matchedFieldsCount={matchedFieldsCount}
+                onClearCapturedPreview={() => {
+                  setCapturedPreview(null);
+                  setAiAnalysisResult(null);
+                  setMatchedFieldsCount(0);
+                }}
+                cardBg={cardBg}
+                cardAltBg={cardAltBg}
+                borderCol={borderCol}
+                textCol={textCol}
+                mutedCol={mutedCol}
+                accentColor={accentColor}
+                accentText={accentText}
+                lang={lang}
+                onCancelModal={() => setShowAddModal(false)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Live Camera Capture Modal */}
+      {cameraOpen && (
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-sm z-[70] flex items-center justify-center p-3 sm:p-5">
+          <div
+            className="w-full max-w-2xl rounded-2xl border overflow-hidden shadow-2xl flex flex-col"
+            style={{ backgroundColor: cardBg, borderColor: `${accentColor}66` }}
+          >
+            <div
+              className="px-4 py-3 border-b flex items-center justify-between gap-2"
+              style={{ borderColor: borderCol }}
+            >
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold" style={{ color: textCol }}>
+                <Camera className="w-4 h-4" style={{ color: accentColor }} />
+                <span>
+                  {captureTarget === 'screen'
+                    ? isEn ? 'Capture Control Screen (PLC / HMI)' : 'تصوير شاشة التحكم بالكاميرا مباشرة'
+                    : isEn ? 'Capture Gauge / Meter Photo' : 'التقاط صورة العداد بالكاميرا مباشرة'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraOpen(false);
+                  stopCameraStream();
+                }}
+                className="p-1.5 rounded-lg border"
+                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
+              {cameraError ? (
+                <div className="p-6 text-center space-y-3 text-xs text-slate-200 max-w-md">
+                  <AlertCircle className="w-8 h-8 mx-auto text-amber-400" />
+                  <p>{cameraError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCameraOpen(false);
+                      stopCameraStream();
+                      nativeCameraInputRef.current?.click();
+                    }}
+                    className="btn-accent inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold shadow"
                     style={{ backgroundColor: accentColor, color: accentText }}
                     data-keep-white="true"
                   >
                     <Camera className="w-4 h-4" />
-                    <span>{isEn ? 'Capture / Upload Gauge Photo' : 'التقاط أو رفع صورة العداد'}</span>
-                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                  </label>
-
-                  {aiAnalysisResult && (
-                    <div
-                      className="mt-3 p-3 rounded-lg border text-xs space-y-1"
-                      style={{ backgroundColor: cardBg, borderColor: `${accentColor}55`, color: textCol }}
-                    >
-                      <div className="font-bold flex items-center gap-1" style={{ color: accentColor }}>
-                        <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>{isEn ? 'Image analyzed and matching fields filled' : 'تم تحليل الصورة وتعبئة الحقول المطابقة'}</span>
-                      </div>
-                      <div>
-                        <strong style={{ color: mutedCol }}>{isEn ? 'Notes:' : 'ملاحظات:'}</strong> {aiAnalysisResult.notes}
-                      </div>
-                    </div>
-                  )}
+                    <span>{isEn ? 'Open Device Camera' : 'فتح كاميرا الجهاز مباشرة'}</span>
+                  </button>
                 </div>
+              ) : (
+                <>
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    autoPlay
+                    className="w-full h-full object-cover"
+                  />
+                  {/* Framing guide overlay */}
+                  <div className="pointer-events-none absolute inset-6 sm:inset-10 border-2 border-dashed border-white/55 rounded-xl" />
+                </>
+              )}
+            </div>
 
-                {/* Choose among deployed tables */}
-                {deptCustomTables.length > 1 && (
-                  <div
-                    className="space-y-1.5 p-3 rounded-xl border"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
+            <div
+              className="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-2"
+              style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setCameraFacing((prev) => (prev === 'environment' ? 'user' : 'environment'))
+                }
+                className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5"
+                style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Switch Camera' : 'تبديل الكاميرا'}</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCameraOpen(false);
+                    stopCameraStream();
+                    nativeCameraInputRef.current?.click();
+                  }}
+                  className="px-3 py-2 rounded-xl border text-xs font-semibold"
+                  style={{ backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }}
+                >
+                  {isEn ? 'Device Camera' : 'كاميرا الهاتف'}
+                </button>
+                {!cameraError && (
+                  <button
+                    type="button"
+                    onClick={handleCaptureFrame}
+                    className="btn-accent px-5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-lg"
+                    style={{ backgroundColor: accentColor, color: accentText }}
+                    data-keep-white="true"
                   >
-                    <label className="block text-xs font-bold" style={{ color: textCol }}>
-                      {isEn
-                        ? `Select table (${deptCustomTables.length} deployed):`
-                        : `اختر الجدول (${deptCustomTables.length} جداول مُنزَّلة لهذا القسم):`}
-                    </label>
-                    <select
-                      value={activeTable.id}
-                      onChange={(e) => {
-                        setSelectedTableId(e.target.value);
-                        setTableInputValues({});
-                      }}
-                      className="w-full rounded-xl px-3 py-2 text-xs border focus:outline-none"
-                      style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                    >
-                      {deptCustomTables.map((t, idx) => (
-                        <option key={t.id} value={t.id}>
-                          {isEn ? `Table ${idx + 1}: ${t.title}` : `جدول ${idx + 1}: ${t.title}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    <Camera className="w-4 h-4" />
+                    <span>{isEn ? 'Capture & Analyze' : 'التقاط وتحليل القراءات'}</span>
+                  </button>
                 )}
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {department.unitCount > 1 && (
-                      <div>
-                        <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                          {isEn ? 'Unit / Train Number' : 'رقم الوحدة / المحطة'}
-                        </label>
-                        <select
-                          value={selectedUnit}
-                          onChange={(e) => setSelectedUnit(parseInt(e.target.value, 10))}
-                          className="w-full rounded-xl px-3 py-2 text-xs border focus:outline-none"
-                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                        >
-                          {Array.from({ length: department.unitCount }, (_, i) => i + 1).map((num) => (
-                            <option key={num} value={num}>
-                              {isEn ? `Unit #${num}` : `وحدة رقم #${num}`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {(isRowParamTable || activeCols.some(isTimeColumn)) && (
-                      <div>
-                        <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                          {isEn ? 'Table Timestamp Column' : 'عمود التوقيت داخل الجدول'}
-                        </label>
-                        <div
-                          className="w-full rounded-xl px-3 py-2 text-xs border flex items-center gap-2"
-                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                        >
-                          <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
-                          <span>
-                            {isEn
-                              ? `Auto-stamped at (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
-                              : `تلقائي بوقت الإدخال (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dynamic Table Fields */}
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-xs" style={{ color: accentColor }}>
-                          {isEn ? `Table Fields: ${activeTable.title}` : `حقول الجدول: ${activeTable.title}`}
-                        </span>
-                        <span className="block text-[10px]" style={{ color: mutedCol }}>
-                          {isRowParamTable
-                            ? isEn
-                              ? `Showing row parameters (${tableParameters.length}) — a new time column is added automatically`
-                              : `تعرض عناصر صفوف الجدول (${tableParameters.length} عنصر) — يُضاف عمود وقت جديد تلقائياً`
-                            : isEn
-                            ? `Showing table columns (${tableParameters.length}) — a new row is appended automatically`
-                            : `تعرض أعمدة الجدول (${tableParameters.length} عمود) — يُضاف صف جديد تلقائياً`}
-                        </span>
-                      </div>
-                      {onUpdateCustomTable && activeCols.length > 0 && activeRows.length > 0 && (
-                        <div className="flex items-center gap-1 p-0.5 rounded-lg border" style={{ backgroundColor: cardAltBg, borderColor: borderCol }}>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleEntryMode('columns')}
-                            className="px-2 py-1 rounded-md text-[10px] font-bold transition"
-                            style={
-                              !isRowParamTable
-                                ? { backgroundColor: accentColor, color: accentText }
-                                : { color: mutedCol }
-                            }
-                          >
-                            {isEn ? 'Columns' : 'الأعمدة'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleEntryMode('rows')}
-                            className="px-2 py-1 rounded-md text-[10px] font-bold transition"
-                            style={
-                              isRowParamTable
-                                ? { backgroundColor: accentColor, color: accentText }
-                                : { color: mutedCol }
-                            }
-                          >
-                            {isEn ? 'Row Items' : 'صفوف العناصر'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto p-2.5 rounded-xl border"
-                      style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-                    >
-                      {tableParameters.map((param) => (
-                        <div key={param.key}>
-                          <label
-                            className="block text-[11px] font-medium mb-1 truncate"
-                            style={{ color: textCol }}
-                            title={param.label}
-                          >
-                            {param.label}
-                          </label>
-                          <input
-                            type={param.type === 'number' ? 'number' : 'text'}
-                            step={param.type === 'number' ? 'any' : undefined}
-                            value={tableInputValues[param.key] || ''}
-                            onChange={(e) =>
-                              setTableInputValues({ ...tableInputValues, [param.key]: e.target.value })
-                            }
-                            placeholder={isEn ? 'Enter value...' : 'أدخل القيمة...'}
-                            className="w-full border rounded-xl px-3 py-2 text-xs focus:outline-none"
-                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                        {isEn ? 'Operational Status' : 'الحالة التشغيلية'}
-                      </label>
-                      <select
-                        value={status}
-                        onChange={(e) => setStatus(e.target.value as 'normal' | 'warning' | 'critical')}
-                        className="w-full border rounded-xl px-3 py-2 text-xs focus:outline-none"
-                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                      >
-                        <option value="normal">{isEn ? 'Normal' : 'طبيعي (Normal)'}</option>
-                        <option value="warning">{isEn ? 'Warning' : 'تحذير (Warning)'}</option>
-                        <option value="critical">{isEn ? 'Critical' : 'حرج (Critical)'}</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                        {isEn ? 'Recorded By' : 'اسم المسؤول المسجل'}
-                      </label>
-                      <input
-                        type="text"
-                        value={recordedBy}
-                        onChange={(e) => setRecordedBy(e.target.value)}
-                        className="w-full border rounded-xl px-3 py-2 text-xs focus:outline-none"
-                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                      {isEn ? 'Operational Notes' : 'ملاحظات تشغيلية'}
-                    </label>
-                    <textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      rows={2}
-                      placeholder={isEn ? 'Enter technical notes for the next shift...' : 'أدخل أي ملاحظات فنية للمناوبة التالية...'}
-                      className="w-full border rounded-xl px-3 py-2 text-xs focus:outline-none"
-                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                    ></textarea>
-                  </div>
-
-                  <div className="flex justify-end gap-3 pt-4 border-t" style={{ borderColor: borderCol }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowAddModal(false)}
-                      className="px-4 py-2 text-xs font-medium rounded-xl border transition"
-                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                    >
-                      {isEn ? 'Cancel' : 'إلغاء'}
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn-accent px-5 py-2 text-xs font-bold rounded-xl shadow transition hover:opacity-90"
-                      style={{ backgroundColor: accentColor, color: accentText }}
-                      data-keep-white="true"
-                    >
-                      {isEn ? 'Save Reading to Table' : 'حفظ وإضافة القراءة للجدول'}
-                    </button>
-                  </div>
-                </form>
-              </>
-            )}
+              </div>
+            </div>
           </div>
         </div>
       )}

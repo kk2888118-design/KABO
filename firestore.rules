@@ -1,0 +1,281 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.email == 'kk2888118@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'kk2888118@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwnerResource() {
+      return isVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    // ---- Entity Validation Blueprints (no existing()/diff() inside helpers) ----
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedAt == request.time;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'icon', 'description', 'unitCount', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'code', 'icon', 'description', 'unitCount', 'hasImage', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 32 &&
+        data.icon is string && data.icon.size() <= 64 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.unitCount is int && data.unitCount >= 1 && data.unitCount <= 100 &&
+        (!('hasImage' in data) || data.hasImage is bool) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDepartmentMedia(data) {
+      return data.keys().hasAll(['departmentId', 'imageDataUrl', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['departmentId', 'imageDataUrl', 'ownerId', 'updatedAt']) &&
+        isValidId(data.departmentId) &&
+        data.imageDataUrl is string && data.imageDataUrl.size() <= 260000 &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidMeterReading(data) {
+      return data.keys().hasAll(['id', 'departmentId', 'timestamp', 'recordedBy', 'status', 'notes', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'departmentId', 'unitIndex', 'timestamp', 'recordedBy', 'pressure', 'flow', 'tds', 'ph', 'temperature', 'power', 'recovery', 'status', 'notes', 'ownerId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.departmentId) &&
+        (!('unitIndex' in data) || (data.unitIndex is int && data.unitIndex >= 1 && data.unitIndex <= 100)) &&
+        data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 120 &&
+        (!('pressure' in data) || (data.pressure is number && data.pressure >= 0 && data.pressure <= 1000)) &&
+        (!('flow' in data) || (data.flow is number && data.flow >= 0 && data.flow <= 1000000)) &&
+        (!('tds' in data) || (data.tds is number && data.tds >= 0 && data.tds <= 100000)) &&
+        (!('ph' in data) || (data.ph is number && data.ph >= 0 && data.ph <= 14)) &&
+        (!('temperature' in data) || (data.temperature is number && data.temperature >= -20 && data.temperature <= 150)) &&
+        (!('power' in data) || (data.power is number && data.power >= 0 && data.power <= 1000000)) &&
+        (!('recovery' in data) || (data.recovery is number && data.recovery >= 0 && data.recovery <= 100)) &&
+        data.status in ['normal', 'warning', 'critical'] &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidShiftHandover(data) {
+      return data.keys().hasAll(['id', 'departmentId', 'shift', 'fromUser', 'summary', 'openFaults', 'checklistDone', 'checklistTotal', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'departmentId', 'shift', 'fromUser', 'summary', 'openFaults', 'checklistDone', 'checklistTotal', 'status', 'ownerId', 'createdAt', 'acceptedBy', 'acceptedNote', 'acceptedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.departmentId) &&
+        data.shift in ['morning', 'evening', 'night'] &&
+        data.fromUser is string && data.fromUser.size() >= 1 && data.fromUser.size() <= 120 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1500 &&
+        data.openFaults is string && data.openFaults.size() <= 1000 &&
+        data.checklistDone is int && data.checklistDone >= 0 && data.checklistDone <= 50 &&
+        data.checklistTotal is int && data.checklistTotal >= 0 && data.checklistTotal <= 50 &&
+        data.status in ['pending', 'accepted'] &&
+        (!('acceptedBy' in data) || (data.acceptedBy is string && data.acceptedBy.size() <= 120)) &&
+        (!('acceptedNote' in data) || (data.acceptedNote is string && data.acceptedNote.size() <= 600)) &&
+        (!('acceptedAt' in data) || data.acceptedAt == request.time) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMaintenanceTask(data) {
+      return data.keys().hasAll(['id', 'title', 'departmentId', 'category', 'intervalDays', 'lastDoneAt', 'nextDueAt', 'notes', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'departmentId', 'category', 'intervalDays', 'lastDoneAt', 'nextDueAt', 'sparePartId', 'sparePartQty', 'notes', 'lastCompletedBy', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.departmentId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category in ['cip', 'filter', 'pump', 'electrical', 'calibration'] &&
+        data.intervalDays is int && data.intervalDays >= 1 && data.intervalDays <= 3650 &&
+        data.lastDoneAt is string && data.lastDoneAt.size() <= 64 &&
+        data.nextDueAt is string && data.nextDueAt.size() <= 64 &&
+        (!('sparePartId' in data) || (data.sparePartId is string && data.sparePartId.size() <= 128)) &&
+        (!('sparePartQty' in data) || (data.sparePartQty is number && data.sparePartQty >= 0 && data.sparePartQty <= 100000)) &&
+        data.notes is string && data.notes.size() <= 800 &&
+        (!('lastCompletedBy' in data) || (data.lastCompletedBy is string && data.lastCompletedBy.size() <= 120)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'quantity', 'minQuantity', 'unit', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'category', 'quantity', 'minQuantity', 'unit', 'location', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.category in ['filters', 'chemicals', 'membranes', 'mechanical', 'electrical', 'other'] &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000 &&
+        data.minQuantity is number && data.minQuantity >= 0 && data.minQuantity <= 10000000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 120)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPlantAlert(data) {
+      return data.keys().hasAll(['id', 'departmentId', 'level', 'message', 'timestamp', 'resolved', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'departmentId', 'level', 'message', 'timestamp', 'resolved', 'ownerId', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.departmentId) &&
+        data.level in ['info', 'warning', 'critical'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64 &&
+        data.resolved is bool &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPlantMeta(data) {
+      return data.keys().hasAll(['launcherId', 'launcherLayout', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['launcherId', 'launcherLayout', 'ownerId', 'updatedAt']) &&
+        data.launcherId is int && data.launcherId >= 1 && data.launcherId <= 50 &&
+        data.launcherLayout is string && data.launcherLayout.size() >= 1 && data.launcherLayout.size() <= 64 &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    // ---- Collection Rules ----
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidAdmin(incoming());
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /plantDepartments/{deptId} {
+      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(deptId) && isVerified() && isValidDepartment(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == deptId;
+      allow update: if isValidId(deptId) && isVerified() && isValidDepartment(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'icon', 'description', 'unitCount', 'hasImage', 'updatedAt'])));
+      allow delete: if isValidId(deptId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantDepartmentMedia/{deptId} {
+      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(deptId) && isVerified() && isValidDepartmentMedia(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().departmentId == deptId;
+      allow update: if isValidId(deptId) && isVerified() && isValidDepartmentMedia(incoming()) &&
+        incoming().departmentId == existing().departmentId &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['imageDataUrl', 'updatedAt'])));
+      allow delete: if isValidId(deptId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantReadings/{readingId} {
+      allow get: if isValidId(readingId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(readingId) && isVerified() && isValidMeterReading(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == readingId && incoming().createdAt == request.time;
+      allow update: if isValidId(readingId) && isVerified() && isValidMeterReading(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['pressure', 'flow', 'tds', 'ph', 'temperature', 'power', 'recovery', 'status', 'notes'])));
+      allow delete: if isValidId(readingId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantHandovers/{handoverId} {
+      allow get: if isValidId(handoverId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(handoverId) && isVerified() && isValidShiftHandover(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == handoverId &&
+        incoming().status == 'pending' && incoming().createdAt == request.time;
+      allow update: if isValidId(handoverId) && isVerified() && isValidShiftHandover(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().id == existing().id && incoming().createdAt == existing().createdAt &&
+        (isAdmin() || (
+          isOwnerResource() &&
+          existing().status != 'accepted' &&
+          incoming().status == 'accepted' &&
+          incoming().acceptedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedNote', 'acceptedAt'])
+        ));
+      allow delete: if isValidId(handoverId) && isAdmin();
+    }
+
+    match /plantMaintenance/{taskId} {
+      allow get: if isValidId(taskId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(taskId) && isVerified() && isValidMaintenanceTask(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == taskId;
+      allow update: if isValidId(taskId) && isVerified() && isValidMaintenanceTask(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'departmentId', 'category', 'intervalDays', 'lastDoneAt', 'nextDueAt', 'sparePartId', 'sparePartQty', 'notes', 'lastCompletedBy', 'updatedAt'])));
+      allow delete: if isValidId(taskId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantInventory/{itemId} {
+      allow get: if isValidId(itemId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(itemId) && isVerified() && isValidInventoryItem(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == itemId;
+      allow update: if isValidId(itemId) && isVerified() && isValidInventoryItem(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'quantity', 'minQuantity', 'unit', 'location', 'updatedAt'])));
+      allow delete: if isValidId(itemId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantAlerts/{alertId} {
+      allow get: if isValidId(alertId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(alertId) && isVerified() && isValidPlantAlert(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == alertId && incoming().createdAt == request.time;
+      allow update: if isValidId(alertId) && isVerified() && isValidPlantAlert(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['resolved'])));
+      allow delete: if isValidId(alertId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantMeta/{metaId} {
+      allow get: if isValidId(metaId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(metaId) && isVerified() && isValidPlantMeta(incoming()) &&
+        incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(metaId) && isVerified() && isValidPlantMeta(incoming()) &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['launcherId', 'launcherLayout', 'updatedAt'])));
+      allow delete: if isValidId(metaId) && isAdmin();
+    }
+  }
+}

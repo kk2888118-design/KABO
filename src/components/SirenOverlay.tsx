@@ -101,9 +101,18 @@ export const SirenOverlay: React.FC<SirenOverlayProps> = ({
     onStopForAll();
   };
 
+  const handleOverlayGesture = () => {
+    if (soundEnabled && !userMuted && !isPlaying) {
+      void startSirenSound(siren.severity).then((started) => {
+        if (started) setIsPlaying(true);
+      });
+    }
+  };
+
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
+      onPointerDown={handleOverlayGesture}
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-md"
       style={{ backgroundColor: 'rgba(0, 0, 0, 0.78)' }}
       role="alertdialog"

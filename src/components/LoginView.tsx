@@ -73,8 +73,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
     });
     if (exact) return exact;
 
-    // 2. Common founder aliases ("admin", "founder", "المؤسس", "مؤسس", "راشد")
-    if (q === 'admin' || q === 'founder' || q === 'المؤسس' || q === 'مؤسس' || q === 'راشد') {
+    // 2. Common founder aliases ("admin", "founder", "kabo", "المؤسس", "مؤسس", "راشد")
+    if (q === 'admin' || q === 'founder' || q === 'kabo' || q === 'المؤسس' || q === 'مؤسس' || q === 'راشد') {
       const founder =
         users.find((u) => u.role === 'founder' && u.status !== 'disabled') ||
         users.find((u) => u.role === 'founder');

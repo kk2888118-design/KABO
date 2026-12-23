@@ -1,0 +1,498 @@
+import { User as FirebaseUser } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_ADMIN_CHECK,
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from './cloudHelpers';
+import {
+  Department,
+  InventoryItem,
+  MaintenanceTask,
+  MeterReading,
+  PlantAlert,
+  ShiftHandover,
+} from '../types';
+
+function safeId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+  return cleaned || `id-${Date.now()}`;
+}
+
+function clampStr(val: string | undefined, max: number): string {
+  return String(val ?? '').slice(0, max);
+}
+
+function isQuotaError(err: unknown): boolean {
+  return err instanceof Error && err.message.toLowerCase().includes('quota exceeded');
+}
+
+export function isUserAuthorizedForSync(user: FirebaseUser | null): boolean {
+  if (!user) return false;
+  return Boolean(user.emailVerified || (user.email && user.email.toLowerCase() === 'kk2888118@gmail.com'));
+}
+
+export async function isFirebaseAdmin(fbUser: FirebaseUser | null): Promise<boolean> {
+  return BOOTSTRAPPED_ADMIN_CHECK(fbUser);
+}
+
+function buildScopedQuery(colName: string, fbUser: FirebaseUser, isAdmin: boolean, maxDocs: number) {
+  const colRef = collection(db, colName);
+  if (isAdmin) {
+    return query(colRef, limit(maxDocs));
+  }
+  return query(colRef, where('ownerId', '==', fbUser.uid), limit(maxDocs));
+}
+
+export interface CloudSnapshotPayload {
+  departments: Partial<Department>[];
+  departmentMedia: Record<string, string>;
+  readings: MeterReading[];
+  handovers: ShiftHandover[];
+  maintenance: MaintenanceTask[];
+  inventory: InventoryItem[];
+  alerts: PlantAlert[];
+  meta?: { launcherId: number; launcherLayout: string };
+}
+
+export async function pullCloudWorkspace(
+  fbUser: FirebaseUser,
+  isAdmin: boolean
+): Promise<CloudSnapshotPayload> {
+  if (!isUserAuthorizedForSync(fbUser)) {
+    throw new Error('Email must be verified for cloud sync.');
+  }
+
+  const out: CloudSnapshotPayload = {
+    departments: [],
+    departmentMedia: {},
+    readings: [],
+    handovers: [],
+    maintenance: [],
+    inventory: [],
+    alerts: [],
+  };
+
+  try {
+    const [deptsSnap, mediaSnap, readingsSnap, handoversSnap, maintSnap, invSnap, alertsSnap, metaSnap] =
+      await Promise.all([
+        getDocs(buildScopedQuery('plantDepartments', fbUser, isAdmin, 60)),
+        getDocs(buildScopedQuery('plantDepartmentMedia', fbUser, isAdmin, 60)),
+        getDocs(buildScopedQuery('plantReadings', fbUser, isAdmin, 150)),
+        getDocs(buildScopedQuery('plantHandovers', fbUser, isAdmin, 100)),
+        getDocs(buildScopedQuery('plantMaintenance', fbUser, isAdmin, 100)),
+        getDocs(buildScopedQuery('plantInventory', fbUser, isAdmin, 120)),
+        getDocs(buildScopedQuery('plantAlerts', fbUser, isAdmin, 100)),
+        getDoc(doc(db, 'plantMeta', 'shared')),
+      ]);
+
+    mediaSnap.forEach((d) => {
+      const data = d.data();
+      if (typeof data.departmentId === 'string' && typeof data.imageDataUrl === 'string') {
+        out.departmentMedia[data.departmentId] = data.imageDataUrl;
+      }
+    });
+
+    deptsSnap.forEach((d) => {
+      const data = d.data();
+      out.departments.push({
+        id: String(data.id),
+        name: String(data.name),
+        code: String(data.code),
+        icon: String(data.icon || 'Droplets'),
+        description: String(data.description || ''),
+        unitCount: Number(data.unitCount || 1),
+        image: out.departmentMedia[String(data.id)],
+      });
+    });
+
+    readingsSnap.forEach((d) => {
+      const data = d.data();
+      out.readings.push({
+        id: String(data.id),
+        departmentId: String(data.departmentId),
+        unitIndex: typeof data.unitIndex === 'number' ? data.unitIndex : undefined,
+        timestamp: String(data.timestamp),
+        recordedBy: String(data.recordedBy),
+        pressure: typeof data.pressure === 'number' ? data.pressure : undefined,
+        flow: typeof data.flow === 'number' ? data.flow : undefined,
+        tds: typeof data.tds === 'number' ? data.tds : undefined,
+        ph: typeof data.ph === 'number' ? data.ph : undefined,
+        temperature: typeof data.temperature === 'number' ? data.temperature : undefined,
+        power: typeof data.power === 'number' ? data.power : undefined,
+        recovery: typeof data.recovery === 'number' ? data.recovery : undefined,
+        status: (data.status === 'critical' || data.status === 'warning' ? data.status : 'normal'),
+        notes: String(data.notes || ''),
+      });
+    });
+    out.readings.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
+    handoversSnap.forEach((d) => {
+      const data = d.data();
+      const createdAtStr =
+        data.createdAt && typeof data.createdAt.toDate === 'function'
+          ? data.createdAt.toDate().toISOString()
+          : new Date().toISOString();
+      const acceptedAtStr =
+        data.acceptedAt && typeof data.acceptedAt.toDate === 'function'
+          ? data.acceptedAt.toDate().toISOString()
+          : undefined;
+      out.handovers.push({
+        id: String(data.id),
+        departmentId: String(data.departmentId),
+        shift: data.shift === 'evening' || data.shift === 'night' ? data.shift : 'morning',
+        fromUser: String(data.fromUser),
+        summary: String(data.summary),
+        openFaults: String(data.openFaults || ''),
+        checklistDone: Number(data.checklistDone || 0),
+        checklistTotal: Number(data.checklistTotal || 0),
+        status: data.status === 'accepted' ? 'accepted' : 'pending',
+        createdAt: createdAtStr,
+        acceptedBy: typeof data.acceptedBy === 'string' ? data.acceptedBy : undefined,
+        acceptedNote: typeof data.acceptedNote === 'string' ? data.acceptedNote : undefined,
+        acceptedAt: acceptedAtStr,
+        ownerId: String(data.ownerId || ''),
+      });
+    });
+    out.handovers.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
+    maintSnap.forEach((d) => {
+      const data = d.data();
+      out.maintenance.push({
+        id: String(data.id),
+        title: String(data.title),
+        departmentId: String(data.departmentId),
+        category:
+          data.category === 'filter' ||
+          data.category === 'pump' ||
+          data.category === 'electrical' ||
+          data.category === 'calibration'
+            ? data.category
+            : 'cip',
+        intervalDays: Math.max(1, Number(data.intervalDays || 30)),
+        lastDoneAt: String(data.lastDoneAt || ''),
+        nextDueAt: String(data.nextDueAt || ''),
+        sparePartId: typeof data.sparePartId === 'string' ? data.sparePartId : undefined,
+        sparePartQty: typeof data.sparePartQty === 'number' ? data.sparePartQty : undefined,
+        notes: String(data.notes || ''),
+        lastCompletedBy: typeof data.lastCompletedBy === 'string' ? data.lastCompletedBy : undefined,
+        ownerId: String(data.ownerId || ''),
+      });
+    });
+
+    invSnap.forEach((d) => {
+      const data = d.data();
+      out.inventory.push({
+        id: String(data.id),
+        name: String(data.name),
+        category:
+          data.category === 'filters' ||
+          data.category === 'chemicals' ||
+          data.category === 'membranes' ||
+          data.category === 'mechanical' ||
+          data.category === 'electrical'
+            ? data.category
+            : 'other',
+        quantity: Number(data.quantity || 0),
+        minQuantity: Number(data.minQuantity || 0),
+        unit: String(data.unit || 'قطعة'),
+        location: typeof data.location === 'string' ? data.location : undefined,
+        ownerId: String(data.ownerId || ''),
+      });
+    });
+
+    alertsSnap.forEach((d) => {
+      const data = d.data();
+      out.alerts.push({
+        id: String(data.id),
+        departmentId: String(data.departmentId),
+        level: data.level === 'critical' || data.level === 'warning' ? data.level : 'info',
+        message: String(data.message),
+        timestamp: String(data.timestamp),
+        resolved: Boolean(data.resolved),
+      });
+    });
+    out.alerts.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
+    if (metaSnap.exists()) {
+      const m = metaSnap.data();
+      out.meta = {
+        launcherId: Math.min(50, Math.max(1, Number(m.launcherId || 1))),
+        launcherLayout: String(m.launcherLayout || 'preset'),
+      };
+    }
+
+    return out;
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.LIST, 'plantWorkspace');
+  }
+}
+
+export async function pushDepartment(dept: Department): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(dept.id);
+  const path = `plantDepartments/${id}`;
+  try {
+    await setDoc(doc(db, 'plantDepartments', id), {
+      id,
+      name: clampStr(dept.name || 'Unit', 120),
+      code: clampStr(dept.code || 'UNIT', 32),
+      icon: clampStr(dept.icon || 'Droplets', 64),
+      description: clampStr(dept.description || '', 400),
+      unitCount: Math.min(100, Math.max(1, Math.round(dept.unitCount || 1))),
+      hasImage: Boolean(dept.image),
+      ownerId: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function pushDepartmentImage(deptId: string, imageDataUrl?: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(deptId);
+  const path = `plantDepartmentMedia/${id}`;
+  try {
+    if (!imageDataUrl) {
+      await deleteDoc(doc(db, 'plantDepartmentMedia', id));
+      return;
+    }
+    if (imageDataUrl.length > 260000) {
+      console.warn('Image exceeds Firestore media limit (260KB); skipping cloud image upload.');
+      return;
+    }
+    await setDoc(doc(db, 'plantDepartmentMedia', id), {
+      departmentId: id,
+      imageDataUrl,
+      ownerId: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function pushReading(reading: MeterReading): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(reading.id);
+  const path = `plantReadings/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      departmentId: safeId(reading.departmentId),
+      timestamp: clampStr(reading.timestamp, 64),
+      recordedBy: clampStr(reading.recordedBy || 'Operator', 120),
+      status: reading.status,
+      notes: clampStr(reading.notes || '', 1000),
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+    };
+    if (typeof reading.unitIndex === 'number') payload.unitIndex = Math.max(1, Math.min(100, Math.round(reading.unitIndex)));
+    if (typeof reading.pressure === 'number' && Number.isFinite(reading.pressure)) payload.pressure = reading.pressure;
+    if (typeof reading.flow === 'number' && Number.isFinite(reading.flow)) payload.flow = reading.flow;
+    if (typeof reading.tds === 'number' && Number.isFinite(reading.tds)) payload.tds = reading.tds;
+    if (typeof reading.ph === 'number' && Number.isFinite(reading.ph)) payload.ph = Math.min(14, Math.max(0, reading.ph));
+    if (typeof reading.temperature === 'number' && Number.isFinite(reading.temperature)) payload.temperature = reading.temperature;
+    if (typeof reading.power === 'number' && Number.isFinite(reading.power)) payload.power = reading.power;
+    if (typeof reading.recovery === 'number' && Number.isFinite(reading.recovery)) payload.recovery = Math.min(100, Math.max(0, reading.recovery));
+
+    await setDoc(doc(db, 'plantReadings', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function pushHandoverCreate(h: ShiftHandover): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(h.id);
+  const path = `plantHandovers/${id}`;
+  try {
+    await setDoc(doc(db, 'plantHandovers', id), {
+      id,
+      departmentId: safeId(h.departmentId),
+      shift: h.shift,
+      fromUser: clampStr(h.fromUser || 'Operator', 120),
+      summary: clampStr(h.summary || 'Shift handover', 1500),
+      openFaults: clampStr(h.openFaults || '', 1000),
+      checklistDone: Math.max(0, Math.min(50, Math.round(h.checklistDone))),
+      checklistTotal: Math.max(0, Math.min(50, Math.round(h.checklistTotal))),
+      status: 'pending',
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function pushHandoverAccept(
+  handoverId: string,
+  acceptedBy: string,
+  acceptedNote?: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(handoverId);
+  const path = `plantHandovers/${id}`;
+  try {
+    await updateDoc(doc(db, 'plantHandovers', id), {
+      status: 'accepted',
+      acceptedBy: clampStr(acceptedBy || 'Incoming Operator', 120),
+      acceptedNote: clampStr(acceptedNote || '', 600),
+      acceptedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function pushMaintenanceTask(task: MaintenanceTask): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(task.id);
+  const path = `plantMaintenance/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      title: clampStr(task.title, 160),
+      departmentId: safeId(task.departmentId),
+      category: task.category,
+      intervalDays: Math.max(1, Math.min(3650, Math.round(task.intervalDays))),
+      lastDoneAt: clampStr(task.lastDoneAt, 64),
+      nextDueAt: clampStr(task.nextDueAt, 64),
+      notes: clampStr(task.notes || '', 800),
+      ownerId: user.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (task.sparePartId) payload.sparePartId = safeId(task.sparePartId);
+    if (typeof task.sparePartQty === 'number' && task.sparePartQty >= 0) payload.sparePartQty = task.sparePartQty;
+    if (task.lastCompletedBy) payload.lastCompletedBy = clampStr(task.lastCompletedBy, 120);
+    await setDoc(doc(db, 'plantMaintenance', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeMaintenanceTask(taskId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(taskId);
+  try {
+    await deleteDoc(doc(db, 'plantMaintenance', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantMaintenance/${id}`);
+  }
+}
+
+export async function pushInventoryItem(item: InventoryItem): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(item.id);
+  const path = `plantInventory/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      name: clampStr(item.name, 140),
+      category: item.category,
+      quantity: Math.max(0, Number(item.quantity || 0)),
+      minQuantity: Math.max(0, Number(item.minQuantity || 0)),
+      unit: clampStr(item.unit || 'قطعة', 40),
+      ownerId: user.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (item.location) payload.location = clampStr(item.location, 120);
+    await setDoc(doc(db, 'plantInventory', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeInventoryItem(itemId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(itemId);
+  try {
+    await deleteDoc(doc(db, 'plantInventory', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantInventory/${id}`);
+  }
+}
+
+export async function pushAlert(alert: PlantAlert): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(alert.id);
+  const path = `plantAlerts/${id}`;
+  try {
+    await setDoc(doc(db, 'plantAlerts', id), {
+      id,
+      departmentId: safeId(alert.departmentId),
+      level: alert.level,
+      message: clampStr(alert.message, 500),
+      timestamp: clampStr(alert.timestamp, 64),
+      resolved: Boolean(alert.resolved),
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function pushAlertResolved(alertId: string, resolved: boolean): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  const id = safeId(alertId);
+  try {
+    await updateDoc(doc(db, 'plantAlerts', id), { resolved });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.UPDATE, `plantAlerts/${id}`);
+  }
+}
+
+export async function pushPlantMeta(launcherId: number, launcherLayout: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAuthorizedForSync(user)) return;
+  try {
+    await setDoc(doc(db, 'plantMeta', 'shared'), {
+      launcherId: Math.min(50, Math.max(1, Math.round(launcherId))),
+      launcherLayout: clampStr(launcherLayout || 'preset', 64),
+      ownerId: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, 'plantMeta/shared');
+  }
+}

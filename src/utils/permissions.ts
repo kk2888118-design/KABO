@@ -73,6 +73,21 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         label: 'رؤية جميع الأقسام',
         description: 'الوصول لجميع أقسام المحطة بدلاً من الأقسام المحددة فقط.',
       },
+      {
+        key: 'departments.view_own_only',
+        label: 'رؤية القسم التابع له فقط',
+        description: 'تقييد العضو برؤية قسمه الأساسي فقط ومنعه من رؤية أي قسم آخر (تُتجاوز تلقائياً عند وجود صلاحية رؤية جميع الأقسام).',
+      },
+      {
+        key: 'departments.manage',
+        label: 'إدارة الأقسام (دمج الأقسام وتعديل الاسم)',
+        description: 'تعديل أسماء وأكواد ووصف الأقسام ودمج قسمين أو أكثر مع نقل جميع القراءات والجداول والأعضاء تلقائياً.',
+      },
+      {
+        key: 'departments.image',
+        label: 'إضافة وتغيير صور الوحدات والأقسام',
+        description: 'رفع أو تغيير أو حذف صورة مخصصة بجانب اسم الوحدة أو القسم (صلاحية المؤسس افتراضياً).',
+      },
     ],
   },
   {
@@ -121,9 +136,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         description: 'إضافة أو سحب أصناف وجداول من المخزن.',
       },
       {
+        key: 'settings.view',
+        label: 'عرض صفحة الإعدادات',
+        description: 'السماح بظهور صفحة الإعدادات والدخول إليها للاطلاع على المظهر واللانشر.',
+      },
+      {
         key: 'settings.manage',
-        label: 'تعديل إعدادات النظام والتنبيهات',
-        description: 'تغيير حدود الإنذار أو شكل وألوان الواجهة.',
+        label: 'تعديل إعدادات النظام واللانشر',
+        description: 'اختيار وتعديل اللانشر (50 نمط) والثيمات وألوان الواجهة والتنبيهات.',
       },
       {
         key: 'system.backup',
@@ -171,9 +191,11 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
       'data.approve',
       'reports.export',
       'inventory.manage',
+      'settings.view',
       'settings.manage',
       'logs.view',
       'departments.view_all',
+      'departments.manage',
     ],
     isSystem: true,
     color: '#06b6d4',
@@ -250,24 +272,24 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
   {
     id: 'operator',
     name: 'مشغل',
-    description: 'عرض وإضافة القراءات اليومية للوردية داخل الأقسام المسموحة له.',
-    permissions: ['roles.view', 'data.view', 'data.create'],
+    description: 'عرض وإضافة القراءات اليومية للوردية داخل قسمه الأساسي فقط.',
+    permissions: ['roles.view', 'data.view', 'data.create', 'departments.view_own_only'],
     isSystem: true,
     color: '#10b981',
   },
   {
     id: 'technician',
     name: 'فني',
-    description: 'تسجيل وتعديل قراءات التشغيل والصيانة داخل الأقسام المسموحة له.',
-    permissions: ['roles.view', 'data.view', 'data.create', 'data.edit'],
+    description: 'تسجيل وتعديل قراءات التشغيل والصيانة داخل قسمه الأساسي فقط.',
+    permissions: ['roles.view', 'data.view', 'data.create', 'data.edit', 'departments.view_own_only'],
     isSystem: true,
     color: '#f97316',
   },
   {
     id: 'member',
     name: 'عضو فريق',
-    description: 'عرض القراءات اليومية وإضافة قراءات الوردية فقط.',
-    permissions: ['roles.view', 'data.view', 'data.create'],
+    description: 'عرض القراءات اليومية وإضافة قراءات الوردية داخل قسمه فقط.',
+    permissions: ['roles.view', 'data.view', 'data.create', 'departments.view_own_only'],
     isSystem: true,
     color: '#64748b',
   },
@@ -302,6 +324,12 @@ export function canAccessAllDepartments(user: User, roles: RoleDefinition[]): bo
   return hasPermission(user, roles, 'departments.view_all');
 }
 
+export function isOwnDepartmentOnly(user: User, roles: RoleDefinition[]): boolean {
+  if (user.status === 'disabled') return false;
+  if (canAccessAllDepartments(user, roles)) return false;
+  return hasPermission(user, roles, 'departments.view_own_only');
+}
+
 export function getAllowedDepartmentIds(
   user: User,
   roles: RoleDefinition[],
@@ -312,6 +340,15 @@ export function getAllowedDepartmentIds(
   }
   if (canAccessAllDepartments(user, roles)) {
     return new Set<string>(allDepartments.map((d) => d.id));
+  }
+  if (isOwnDepartmentOnly(user, roles)) {
+    if (user.departmentId) {
+      return new Set<string>([user.departmentId]);
+    }
+    if (Array.isArray(user.allowedDepartmentIds) && user.allowedDepartmentIds.length > 0) {
+      return new Set<string>([user.allowedDepartmentIds[0]]);
+    }
+    return new Set<string>();
   }
   if (Array.isArray(user.allowedDepartmentIds) && user.allowedDepartmentIds.length > 0) {
     return new Set<string>(user.allowedDepartmentIds);
@@ -329,6 +366,13 @@ export function canAccessDepartment(
 ): boolean {
   if (user.status === 'disabled') return false;
   if (canAccessAllDepartments(user, roles)) return true;
+  if (isOwnDepartmentOnly(user, roles)) {
+    if (user.departmentId) return user.departmentId === deptId;
+    if (Array.isArray(user.allowedDepartmentIds) && user.allowedDepartmentIds.length > 0) {
+      return user.allowedDepartmentIds[0] === deptId;
+    }
+    return false;
+  }
   if (Array.isArray(user.allowedDepartmentIds) && user.allowedDepartmentIds.length > 0) {
     return user.allowedDepartmentIds.includes(deptId);
   }

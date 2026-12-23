@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { SirenBroadcast, SirenSeverity, User } from '../types';
 import { ThemeOption } from './SettingsView';
 import { Lang, getLocale, getRoleDisplayName } from '../utils/i18n';
-import { startSirenSound, stopSirenSound } from '../utils/plantUtils';
+import { startSirenSound, stopSirenSound, unlockAudio } from '../utils/plantUtils';
 import {
   Siren,
   X,
@@ -82,6 +82,7 @@ export const SirenBroadcastModal: React.FC<SirenBroadcastModalProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    void unlockAudio();
     if (!message.trim()) {
       setStatusMsg({
         type: 'err',
