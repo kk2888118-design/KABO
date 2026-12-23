@@ -14,8 +14,8 @@ export default defineConfig(() => {
       // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
+        apply: 'build' as const,
+        closeBundle(error) {
           if (error) {
             return;
           }

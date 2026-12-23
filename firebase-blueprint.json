@@ -151,6 +151,52 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["launcherId", "launcherLayout", "ownerId", "updatedAt"]
+    },
+    "PlantUserRecord": {
+      "title": "PlantUserRecord",
+      "description": "Application user profile synced across devices with PBKDF2 password hash (never plaintext password).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "allowedDepartmentIds": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "title": { "type": "string", "maxLength": 160 },
+        "avatar": { "type": "string", "maxLength": 200000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "username": { "type": "string", "maxLength": 80 },
+        "passwordHash": { "type": "string", "maxLength": 260 },
+        "passwordUpdatedAt": { "type": "string", "maxLength": 64 },
+        "passwordResetRequested": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "role", "title", "status", "ownerId", "updatedAt"]
+    },
+    "PlantRoleRecord": {
+      "title": "PlantRoleRecord",
+      "description": "Role definition and permission keys synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "isSystem": { "type": "boolean" },
+        "color": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "description", "permissions", "ownerId", "updatedAt"]
     }
   },
   "firestore": {
@@ -189,6 +235,14 @@
     "/plantMeta/{metaId}": {
       "schema": { "$ref": "#/entities/PlantMetaConfig" },
       "description": "Shared launcher and plant configuration."
+    },
+    "/plantUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PlantUserRecord" },
+      "description": "Application user accounts with PBKDF2 hashed passwords (PII isolated to owner/admin)."
+    },
+    "/plantRoles/{roleId}": {
+      "schema": { "$ref": "#/entities/PlantRoleRecord" },
+      "description": "Role definitions and assigned permissions."
     }
   }
 }

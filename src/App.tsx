@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { INITIAL_DEPARTMENTS, INITIAL_USERS, INITIAL_READINGS, INITIAL_ALERTS, INITIAL_CUSTOM_TABLES } from './mockData';
 import {
   Department,
@@ -27,7 +27,9 @@ import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } fr
 import { auth, googleProvider } from './firebase';
 import {
   isFirebaseAdmin,
+  isUserAuthorizedForSync,
   pullCloudWorkspace,
+  pullUsersAndRoles,
   pushAlert,
   pushDepartment,
   pushDepartmentImage,
@@ -36,10 +38,15 @@ import {
   pushInventoryItem,
   pushMaintenanceTask,
   pushPlantMeta,
+  pushPlantRole,
+  pushPlantUser,
   pushReading,
   removeInventoryItem,
   removeMaintenanceTask,
+  removePlantRole,
+  removePlantUser,
 } from './services/cloudSync';
+import { sanitizeUserWithHash } from './utils/passwordHash';
 import { evaluateReadingThresholds } from './utils/thresholds';
 import { INITIAL_INVENTORY_ITEMS, INITIAL_MAINTENANCE_TASKS } from './utils/plantDefaults';
 import { DEFAULT_ENERGY_CONFIG, INITIAL_LIBRARY_ITEMS } from './utils/libraryDefaults';
@@ -327,6 +334,16 @@ export default function App() {
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
+  const autoPulledUidRef = useRef<string | null>(null);
+
+  const safeSaveStorage = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // ignore storage quota or privacy mode errors
+    }
+  };
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
@@ -334,71 +351,88 @@ export default function App() {
       if (user) {
         const admin = await isFirebaseAdmin(user);
         setFbAdmin(admin);
+        if (isUserAuthorizedForSync(user) && autoPulledUidRef.current !== user.uid) {
+          autoPulledUidRef.current = user.uid;
+          try {
+            const remote = await pullUsersAndRoles(user, admin);
+            if (remote.roles.length > 0) {
+              setRoles(remote.roles);
+            }
+            if (remote.users.length > 0) {
+              setUsers(remote.users);
+              setCurrentUser((prev) => remote.users.find((u) => u.id === prev.id) || remote.users[0] || prev);
+              setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
+            }
+          } catch {
+            // non-blocking initial sync
+          }
+        }
       } else {
         setFbAdmin(false);
+        autoPulledUidRef.current = null;
       }
     });
     return () => unsub();
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_handovers', JSON.stringify(handovers));
+    safeSaveStorage('ro_kabo_handovers', JSON.stringify(handovers));
   }, [handovers]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_maintenance_tasks', JSON.stringify(maintenanceTasks));
+    safeSaveStorage('ro_kabo_maintenance_tasks', JSON.stringify(maintenanceTasks));
   }, [maintenanceTasks]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_inventory_items', JSON.stringify(inventoryItems));
+    safeSaveStorage('ro_kabo_inventory_items', JSON.stringify(inventoryItems));
   }, [inventoryItems]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_thresholds', JSON.stringify(thresholds));
+    safeSaveStorage('ro_kabo_thresholds', JSON.stringify(thresholds));
   }, [thresholds]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_work_orders', JSON.stringify(workOrders));
+    safeSaveStorage('ro_kabo_work_orders', JSON.stringify(workOrders));
   }, [workOrders]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_library_items', JSON.stringify(libraryItems));
+    safeSaveStorage('ro_kabo_library_items', JSON.stringify(libraryItems));
   }, [libraryItems]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_energy_config', JSON.stringify(energyConfig));
+    safeSaveStorage('ro_kabo_energy_config', JSON.stringify(energyConfig));
   }, [energyConfig]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_departments', JSON.stringify(departments));
+    safeSaveStorage('ro_kabo_departments', JSON.stringify(departments));
   }, [departments]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_users', JSON.stringify(users));
+    safeSaveStorage('ro_kabo_users', JSON.stringify(users));
   }, [users]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_readings', JSON.stringify(readings));
+    safeSaveStorage('ro_kabo_readings', JSON.stringify(readings));
   }, [readings]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_alerts', JSON.stringify(alerts));
+    safeSaveStorage('ro_kabo_alerts', JSON.stringify(alerts));
   }, [alerts]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_custom_tables', JSON.stringify(customTables));
+    safeSaveStorage('ro_kabo_custom_tables', JSON.stringify(customTables));
   }, [customTables]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_archived_tables', JSON.stringify(archivedTables));
+    safeSaveStorage('ro_kabo_archived_tables', JSON.stringify(archivedTables));
   }, [archivedTables]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_roles', JSON.stringify(roles));
+    safeSaveStorage('ro_kabo_roles', JSON.stringify(roles));
   }, [roles]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_audit_logs', JSON.stringify(auditLogs));
+    safeSaveStorage('ro_kabo_audit_logs', JSON.stringify(auditLogs));
   }, [auditLogs]);
 
   // Automatic 24-hour archiving at 06:00 AM operational day rollover
@@ -549,13 +583,14 @@ export default function App() {
     const sessionId =
       localStorage.getItem('ro_kabo_auth_session') ||
       sessionStorage.getItem('ro_kabo_auth_session');
+    const allUsers = safeLoadArray<User>('ro_kabo_users', INITIAL_USERS);
     if (sessionId) {
-      const found = safeLoadArray<User>('ro_kabo_users', INITIAL_USERS).find(
+      const found = allUsers.find(
         (u) => u.id === sessionId && u.status !== 'disabled'
       );
       if (found) return found;
     }
-    return INITIAL_USERS[0];
+    return allUsers[0] || INITIAL_USERS[0];
   });
 
   // Navigation state
@@ -1692,13 +1727,20 @@ export default function App() {
       if (snap.maintenance.length > 0) setMaintenanceTasks(snap.maintenance);
       if (snap.inventory.length > 0) setInventoryItems(snap.inventory);
       if (snap.alerts.length > 0) setAlerts(snap.alerts);
+      if (snap.roles.length > 0) setRoles(snap.roles);
+      if (snap.users.length > 0) {
+        setUsers(snap.users);
+        setCurrentUser((prev) => snap.users.find((u) => u.id === prev.id) || snap.users[0] || prev);
+      }
       if (snap.meta) {
         handleSaveLauncherId(snap.meta.launcherId);
         handleSaveLauncherLayout(snap.meta.launcherLayout as LauncherLayoutId);
       }
       setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
       setSyncMessage(
-        lang === 'en' ? 'Synced latest data from cloud.' : 'تم سحب أحدث البيانات والصور من السحابة بنجاح.'
+        lang === 'en'
+          ? 'Synced latest users, roles, passwords, and plant data from cloud.'
+          : 'تم سحب أحدث المستخدمين والأدوار وكلمات المرور والبيانات من السحابة بنجاح.'
       );
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync failed');
@@ -1716,7 +1758,12 @@ export default function App() {
     setSyncError(null);
     setSyncMessage(null);
     try {
+      const sanitizedUsers = await Promise.all(users.map((u) => sanitizeUserWithHash(u)));
+      setUsers(sanitizedUsers);
+
       const tasks: Promise<unknown>[] = [
+        ...sanitizedUsers.map((u) => pushPlantUser(u)),
+        ...roles.map((r) => pushPlantRole(r)),
         ...departments.map((d) => pushDepartment(d)),
         ...departments.filter((d) => Boolean(d.image)).map((d) => pushDepartmentImage(d.id, d.image)),
         ...readings.slice(0, 40).map((r) => pushReading(r)),
@@ -1755,21 +1802,53 @@ export default function App() {
     }
   };
 
+  const syncUserToCloudIfReady = (userObj: User) => {
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      pushPlantUser(userObj).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud user sync failed');
+      });
+    }
+  };
+
+  const syncRoleToCloudIfReady = (roleObj: RoleDefinition) => {
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      pushPlantRole(roleObj).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud role sync failed');
+      });
+    }
+  };
+
   const handleAddUser = (newUser: User) => {
-    setUsers((prev) => [newUser, ...prev]);
-    logAudit('إضافة مستخدم', 'users', `تم إضافة "${newUser.name}" (${newUser.email}) بدور ${newUser.role}`);
+    void (async () => {
+      const sanitized = await sanitizeUserWithHash(newUser);
+      setUsers((prev) => [sanitized, ...prev]);
+      syncUserToCloudIfReady(sanitized);
+      logAudit('إضافة مستخدم', 'users', `تم إضافة "${sanitized.name}" (${sanitized.email}) بدور ${sanitized.role}`);
+    })();
   };
 
   const handleUpdateUser = (updatedUser: User) => {
-    setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
-    logAudit('تعديل مستخدم', 'users', `تم تحديث بيانات "${updatedUser.name}"`);
+    void (async () => {
+      const existing = users.find((u) => u.id === updatedUser.id);
+      const mergedInput: User = {
+        ...updatedUser,
+        passwordHash: updatedUser.passwordHash || existing?.passwordHash,
+      };
+      const sanitized = await sanitizeUserWithHash(mergedInput);
+      setUsers((prev) => prev.map((u) => (u.id === sanitized.id ? sanitized : u)));
+      setCurrentUser((prev) => (prev.id === sanitized.id ? sanitized : prev));
+      syncUserToCloudIfReady(sanitized);
+      logAudit('تعديل مستخدم', 'users', `تم تحديث بيانات "${sanitized.name}"`);
+    })();
   };
 
   const handleToggleUserStatus = (userId: string) => {
     const target = users.find((u) => u.id === userId);
     if (!target) return;
     const nextStatus: 'active' | 'disabled' = target.status === 'disabled' ? 'active' : 'disabled';
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u)));
+    const nextUser: User = { ...target, status: nextStatus };
+    setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
+    syncUserToCloudIfReady(nextUser);
     logAudit(
       nextStatus === 'disabled' ? 'تعطيل حساب' : 'تفعيل حساب',
       'users',
@@ -1788,6 +1867,11 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      removePlantUser(userId).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud user delete failed');
+      });
+    }
     if (target) {
       logAudit('حذف مستخدم', 'users', `تم حذف حساب "${target.name}" نهائياً`);
     }
@@ -1796,39 +1880,41 @@ export default function App() {
   const handleAssignRole = (userId: string, roleId: string) => {
     const target = users.find((u) => u.id === userId);
     const roleName = roles.find((r) => r.id === roleId)?.name || roleId;
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: roleId } : u)));
-    if (target) {
-      logAudit('تعيين دور', 'roles', `تم تغيير دور "${target.name}" إلى "${roleName}"`);
-    }
+    if (!target) return;
+    const nextUser: User = { ...target, role: roleId };
+    setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
+    syncUserToCloudIfReady(nextUser);
+    logAudit('تعيين دور', 'roles', `تم تغيير دور "${target.name}" إلى "${roleName}"`);
   };
 
   const handleResetPassword = (userId: string, newPassword?: string) => {
     const target = users.find((u) => u.id === userId);
+    if (!target) return;
     const finalPassword = newPassword && newPassword.trim() ? newPassword.trim() : '123456';
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === userId
-          ? {
-              ...u,
-              password: finalPassword,
-              passwordResetRequested: false,
-              passwordUpdatedAt: new Date().toISOString(),
-            }
-          : u
-      )
-    );
-    if (target) {
+    void (async () => {
+      const sanitized = await sanitizeUserWithHash(
+        {
+          ...target,
+          passwordResetRequested: false,
+          passwordUpdatedAt: new Date().toISOString(),
+        },
+        finalPassword
+      );
+      setUsers((prev) => prev.map((u) => (u.id === userId ? sanitized : u)));
+      setCurrentUser((prev) => (prev.id === userId ? sanitized : prev));
+      syncUserToCloudIfReady(sanitized);
       logAudit(
         'تحديث كلمة المرور',
         'users',
-        `تم تحديث/إعادة تعيين كلمة مرور حساب "${target.name}" وربطها بصفحة الدخول`
+        `تم تحديث/إعادة تعيين كلمة مرور حساب "${target.name}" وتشفيرها وحفظها سحابياً`
       );
-    }
+    })();
   };
 
   const handleSaveRole = (role: RoleDefinition) => {
     const exists = roles.some((r) => r.id === role.id);
     setRoles((prev) => (exists ? prev.map((r) => (r.id === role.id ? role : r)) : [...prev, role]));
+    syncRoleToCloudIfReady(role);
     logAudit(
       exists ? 'تعديل دور' : 'إنشاء دور',
       'roles',
@@ -1838,8 +1924,15 @@ export default function App() {
 
   const handleDeleteRole = (roleId: string) => {
     const target = roles.find((r) => r.id === roleId);
+    const affected = users.filter((u) => u.role === roleId).map((u) => ({ ...u, role: 'member' }));
     setRoles((prev) => prev.filter((r) => r.id !== roleId));
     setUsers((prev) => prev.map((u) => (u.role === roleId ? { ...u, role: 'member' } : u)));
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      removePlantRole(roleId).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud role delete failed');
+      });
+      affected.forEach((u) => syncUserToCloudIfReady(u));
+    }
     if (target) {
       logAudit('حذف دور', 'roles', `تم حذف الدور "${target.name}"`);
     }
@@ -1906,9 +1999,11 @@ export default function App() {
 
   const handleRequestPasswordReset = (userId: string) => {
     const target = users.find((u) => u.id === userId);
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, passwordResetRequested: true } : u))
-    );
+    if (target) {
+      const nextUser: User = { ...target, passwordResetRequested: true };
+      setUsers((prev) => prev.map((u) => (u.id === userId ? nextUser : u)));
+      syncUserToCloudIfReady(nextUser);
+    }
     if (target) {
       setAuditLogs((prev) =>
         [

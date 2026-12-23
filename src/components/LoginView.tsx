@@ -14,7 +14,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
+import { verifyPassword } from '../utils/passwordHash';
 
 interface LoginViewProps {
   users: User[];
@@ -47,6 +49,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotInput, setForgotInput] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [forgotMessage, setForgotMessage] = useState('');
+  const [checking, setChecking] = useState(false);
 
   const logoSrc = branding.loginLogo || branding.appLogo;
 
@@ -89,8 +92,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
     });
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checking) return;
     setError('');
 
     const cleanUser = normalizeText(username);
@@ -112,14 +116,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
-    const hasCustomPassword = Boolean(matched.password && matched.password.length > 0);
-    const expectedPassword = hasCustomPassword ? matched.password! : '123456';
-    if (cleanPass !== expectedPassword) {
+    setChecking(true);
+    try {
+      const storedSecret = matched.passwordHash || matched.password;
+      const ok = await verifyPassword(cleanPass, storedSecret);
+      if (!ok) {
+        setError(t.invalidCreds);
+        return;
+      }
+      onLoginSuccess(matched, rememberMe);
+    } catch {
       setError(t.invalidCreds);
-      return;
+    } finally {
+      setChecking(false);
     }
-
-    onLoginSuccess(matched, rememberMe);
   };
 
   const handleForgotSubmit = (e: React.FormEvent) => {
@@ -340,14 +350,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {/* Login Submit Button */}
             <button
               type="submit"
+              disabled={checking}
               data-keep-white="true"
-              className="btn-accent w-full py-2.5 rounded-xl font-bold text-sm shadow-lg transition hover:opacity-95 active:scale-[0.99] flex items-center justify-center gap-2"
+              className="btn-accent w-full py-2.5 rounded-xl font-bold text-sm shadow-lg transition hover:opacity-95 active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60"
               style={{
                 backgroundColor: activeTheme.accent,
                 color: activeTheme.accentText,
               }}
             >
-              <LogIn className="w-4 h-4" />
+              {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
               <span>{t.loginBtn}</span>
             </button>
           </form>

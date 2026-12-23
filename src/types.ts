@@ -58,6 +58,7 @@ export interface User {
   status?: 'active' | 'disabled';
   username?: string;
   password?: string;
+  passwordHash?: string;
   passwordUpdatedAt?: string;
   passwordResetRequested?: boolean;
 }

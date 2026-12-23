@@ -169,6 +169,45 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidPlantUser(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role', 'title', 'status', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 64 &&
+        (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64)) &&
+        (!('allowedDepartmentIds' in data) || (
+          data.allowedDepartmentIds is list &&
+          data.allowedDepartmentIds.size() <= 60 &&
+          (data.allowedDepartmentIds.size() == 0 || (data.allowedDepartmentIds[0] is string && data.allowedDepartmentIds[0].size() <= 64))
+        )) &&
+        data.title is string && data.title.size() <= 160 &&
+        (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 200000)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        data.status in ['active', 'disabled'] &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 80)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 260 && data.passwordHash.matches('^pbkdf2\\$[0-9a-fA-F]{16,64}\\$[0-9a-fA-F]{64}$'))) &&
+        (!('passwordUpdatedAt' in data) || (data.passwordUpdatedAt is string && data.passwordUpdatedAt.size() <= 64)) &&
+        (!('passwordResetRequested' in data) || data.passwordResetRequested is bool) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPlantRole(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'permissions', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'description', 'permissions', 'isSystem', 'color', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.permissions is list && data.permissions.size() <= 40 &&
+        (data.permissions.size() == 0 || (data.permissions[0] is string && data.permissions[0].size() <= 64)) &&
+        (!('isSystem' in data) || data.isSystem is bool) &&
+        (!('color' in data) || (data.color is string && data.color.size() <= 64)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
     // ---- Collection Rules ----
     match /admins/{userId} {
       allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdmin());
@@ -276,6 +315,30 @@ service cloud.firestore {
         (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['launcherId', 'launcherLayout', 'updatedAt'])));
       allow delete: if isValidId(metaId) && isAdmin();
+    }
+
+    match /plantUsers/{userId} {
+      allow get: if isValidId(userId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) && isVerified() && isValidPlantUser(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == userId;
+      allow update: if isValidId(userId) && isVerified() && isValidPlantUser(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'updatedAt'])));
+      allow delete: if isValidId(userId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantRoles/{roleId} {
+      allow get: if isValidId(roleId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(roleId) && isVerified() && isValidPlantRole(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == roleId;
+      allow update: if isValidId(roleId) && isVerified() && isValidPlantRole(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'permissions', 'isSystem', 'color', 'updatedAt'])));
+      allow delete: if isValidId(roleId) && (isOwnerResource() || isAdmin());
     }
   }
 }

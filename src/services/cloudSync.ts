@@ -24,9 +24,13 @@ import {
   InventoryItem,
   MaintenanceTask,
   MeterReading,
+  PermissionKey,
   PlantAlert,
+  RoleDefinition,
   ShiftHandover,
+  User,
 } from '../types';
+import { isHashedPassword } from '../utils/passwordHash';
 
 function safeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
@@ -66,7 +70,76 @@ export interface CloudSnapshotPayload {
   maintenance: MaintenanceTask[];
   inventory: InventoryItem[];
   alerts: PlantAlert[];
+  users: User[];
+  roles: RoleDefinition[];
   meta?: { launcherId: number; launcherLayout: string };
+}
+
+function mapDocToUser(data: Record<string, unknown>): User {
+  const allowedRaw = Array.isArray(data.allowedDepartmentIds)
+    ? data.allowedDepartmentIds.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 60)
+    : undefined;
+  const user: User = {
+    id: String(data.id),
+    name: String(data.name || ''),
+    email: String(data.email || ''),
+    role: String(data.role || 'member'),
+    title: String(data.title || ''),
+    status: data.status === 'disabled' ? 'disabled' : 'active',
+  };
+  if (typeof data.departmentId === 'string' && data.departmentId) user.departmentId = data.departmentId;
+  if (allowedRaw) user.allowedDepartmentIds = allowedRaw;
+  if (typeof data.avatar === 'string' && data.avatar) user.avatar = data.avatar;
+  if (typeof data.phone === 'string' && data.phone) user.phone = data.phone;
+  if (typeof data.username === 'string' && data.username) user.username = data.username;
+  if (typeof data.passwordHash === 'string' && isHashedPassword(data.passwordHash)) {
+    user.passwordHash = data.passwordHash;
+  }
+  if (typeof data.passwordUpdatedAt === 'string' && data.passwordUpdatedAt) {
+    user.passwordUpdatedAt = data.passwordUpdatedAt;
+  }
+  if (typeof data.passwordResetRequested === 'boolean') {
+    user.passwordResetRequested = data.passwordResetRequested;
+  }
+  return user;
+}
+
+function mapDocToRole(data: Record<string, unknown>): RoleDefinition {
+  const permissions = Array.isArray(data.permissions)
+    ? data.permissions.filter((p): p is PermissionKey => typeof p === 'string').slice(0, 40)
+    : [];
+  const role: RoleDefinition = {
+    id: String(data.id),
+    name: String(data.name || ''),
+    description: String(data.description || ''),
+    permissions,
+  };
+  if (typeof data.isSystem === 'boolean') role.isSystem = data.isSystem;
+  if (typeof data.color === 'string' && data.color) role.color = data.color;
+  return role;
+}
+
+export async function pullUsersAndRoles(
+  fbUser: FirebaseUser,
+  isAdmin: boolean
+): Promise<{ users: User[]; roles: RoleDefinition[] }> {
+  if (!isUserAuthorizedForSync(fbUser)) {
+    throw new Error('Email must be verified for cloud sync.');
+  }
+  try {
+    const [usersSnap, rolesSnap] = await Promise.all([
+      getDocs(buildScopedQuery('plantUsers', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantRoles', fbUser, isAdmin, 50)),
+    ]);
+    const users: User[] = [];
+    const roles: RoleDefinition[] = [];
+    usersSnap.forEach((d) => users.push(mapDocToUser(d.data() as Record<string, unknown>)));
+    rolesSnap.forEach((d) => roles.push(mapDocToRole(d.data() as Record<string, unknown>)));
+    return { users, roles };
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.LIST, 'plantUsers');
+  }
 }
 
 export async function pullCloudWorkspace(
@@ -85,10 +158,12 @@ export async function pullCloudWorkspace(
     maintenance: [],
     inventory: [],
     alerts: [],
+    users: [],
+    roles: [],
   };
 
   try {
-    const [deptsSnap, mediaSnap, readingsSnap, handoversSnap, maintSnap, invSnap, alertsSnap, metaSnap] =
+    const [deptsSnap, mediaSnap, readingsSnap, handoversSnap, maintSnap, invSnap, alertsSnap, usersSnap, rolesSnap, metaSnap] =
       await Promise.all([
         getDocs(buildScopedQuery('plantDepartments', fbUser, isAdmin, 60)),
         getDocs(buildScopedQuery('plantDepartmentMedia', fbUser, isAdmin, 60)),
@@ -97,6 +172,8 @@ export async function pullCloudWorkspace(
         getDocs(buildScopedQuery('plantMaintenance', fbUser, isAdmin, 100)),
         getDocs(buildScopedQuery('plantInventory', fbUser, isAdmin, 120)),
         getDocs(buildScopedQuery('plantAlerts', fbUser, isAdmin, 100)),
+        getDocs(buildScopedQuery('plantUsers', fbUser, isAdmin, 100)),
+        getDocs(buildScopedQuery('plantRoles', fbUser, isAdmin, 50)),
         getDoc(doc(db, 'plantMeta', 'shared')),
       ]);
 
@@ -227,6 +304,9 @@ export async function pullCloudWorkspace(
       });
     });
     out.alerts.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
+    usersSnap.forEach((d) => out.users.push(mapDocToUser(d.data() as Record<string, unknown>)));
+    rolesSnap.forEach((d) => out.roles.push(mapDocToRole(d.data() as Record<string, unknown>)));
 
     if (metaSnap.exists()) {
       const m = metaSnap.data();
@@ -494,5 +574,98 @@ export async function pushPlantMeta(launcherId: number, launcherLayout: string):
   } catch (err) {
     if (isQuotaError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, 'plantMeta/shared');
+  }
+}
+
+export async function pushPlantUser(plantUser: User): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(plantUser.id);
+  const path = `plantUsers/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      name: clampStr(plantUser.name || 'User', 140),
+      email: clampStr(plantUser.email || '', 200),
+      role: clampStr(plantUser.role || 'member', 64),
+      title: clampStr(plantUser.title || '', 160),
+      status: plantUser.status === 'disabled' ? 'disabled' : 'active',
+      ownerId: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (plantUser.departmentId) payload.departmentId = clampStr(plantUser.departmentId, 64);
+    if (Array.isArray(plantUser.allowedDepartmentIds)) {
+      payload.allowedDepartmentIds = plantUser.allowedDepartmentIds
+        .filter((d) => typeof d === 'string' && d.length > 0)
+        .slice(0, 60)
+        .map((d) => clampStr(d, 64));
+    }
+    if (plantUser.avatar && plantUser.avatar.length <= 150000) {
+      payload.avatar = plantUser.avatar;
+    }
+    if (plantUser.phone) payload.phone = clampStr(plantUser.phone, 40);
+    if (plantUser.username) payload.username = clampStr(plantUser.username, 80);
+    if (plantUser.passwordHash && isHashedPassword(plantUser.passwordHash)) {
+      payload.passwordHash = plantUser.passwordHash;
+    }
+    if (plantUser.passwordUpdatedAt) {
+      payload.passwordUpdatedAt = clampStr(plantUser.passwordUpdatedAt, 64);
+    }
+    if (typeof plantUser.passwordResetRequested === 'boolean') {
+      payload.passwordResetRequested = plantUser.passwordResetRequested;
+    }
+    await setDoc(doc(db, 'plantUsers', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removePlantUser(userId: string): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(userId);
+  try {
+    await deleteDoc(doc(db, 'plantUsers', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantUsers/${id}`);
+  }
+}
+
+export async function pushPlantRole(role: RoleDefinition): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(role.id);
+  const path = `plantRoles/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      name: clampStr(role.name || 'Role', 120),
+      description: clampStr(role.description || '', 400),
+      permissions: Array.isArray(role.permissions)
+        ? role.permissions.filter((p) => typeof p === 'string').slice(0, 40).map((p) => clampStr(p, 64))
+        : [],
+      ownerId: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof role.isSystem === 'boolean') payload.isSystem = role.isSystem;
+    if (role.color) payload.color = clampStr(role.color, 64);
+    await setDoc(doc(db, 'plantRoles', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removePlantRole(roleId: string): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(roleId);
+  try {
+    await deleteDoc(doc(db, 'plantRoles', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantRoles/${id}`);
   }
 }
