@@ -40,12 +40,6 @@ import {
   PlantTableTemplate,
   downloadSampleExcelTemplate,
 } from '../utils/tableTemplates';
-import {
-  RO_TEMPLATE_CATEGORIES,
-  RO_500_TEMPLATES,
-  RoTemplateCategoryId,
-  RoWarehouseTemplate,
-} from '../utils/roTemplates500';
 import { ThemeOption } from './SettingsView';
 import { Lang, getDeptDisplayName } from '../utils/i18n';
 
@@ -100,70 +94,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
   const accentText = activeTheme ? activeTheme.accentText : '#ffffff';
 
   const [editingTable, setEditingTable] = useState<CustomTable | null>(null);
-  const [editingRoTplId, setEditingRoTplId] = useState<string | null>(null);
   const [showBuilder, setShowBuilder] = useState(false);
-  const [workspaceMode, setWorkspaceMode] = useState<'ro_bank' | 'active_warehouse'>('ro_bank');
-  const [activeRoCategory, setActiveRoCategory] = useState<RoTemplateCategoryId>('pretreatment');
-  const [roSearch, setRoSearch] = useState<string>('');
-  const [roSearchAllCategories, setRoSearchAllCategories] = useState<boolean>(false);
-  const [roPage, setRoPage] = useState<number>(1);
-  const [previewRoTplId, setPreviewRoTplId] = useState<string | null>(null);
-  const [renamingRoTplId, setRenamingRoTplId] = useState<string | null>(null);
-  const [renameRoDraft, setRenameRoDraft] = useState<string>('');
-  const [pendingDeleteRoTplId, setPendingDeleteRoTplId] = useState<string | null>(null);
-  const [roDeployTargetById, setRoDeployTargetById] = useState<Record<string, string>>({});
-
-  type RoTemplateOverrides = {
-    deletedIds: string[];
-    editedById: Record<string, Partial<RoWarehouseTemplate>>;
-  };
-
-  const RO_STATE_KEY = 'ro_kabo_ro_templates_state_v1';
-  const [roState, setRoState] = useState<RoTemplateOverrides>(() => {
-    try {
-      const raw = localStorage.getItem(RO_STATE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          deletedIds: Array.isArray(parsed?.deletedIds) ? parsed.deletedIds : [],
-          editedById: parsed?.editedById && typeof parsed.editedById === 'object' ? parsed.editedById : {},
-        };
-      }
-    } catch {
-      // ignore storage read error
-    }
-    return { deletedIds: [], editedById: {} };
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(RO_STATE_KEY, JSON.stringify(roState));
-    } catch {
-      // ignore storage quota error
-    }
-  }, [roState]);
-
-  const roTemplates = useMemo<RoWarehouseTemplate[]>(() => {
-    const deletedSet = new Set(roState.deletedIds);
-    return RO_500_TEMPLATES.filter((t) => !deletedSet.has(t.id)).map((t) => {
-      const patch = roState.editedById[t.id];
-      return patch ? { ...t, ...patch } : t;
-    });
-  }, [roState]);
-
-  const roCategoryCounts = useMemo(() => {
-    const map: Record<RoTemplateCategoryId, number> = {
-      pretreatment: 0,
-      membranes: 0,
-      chemicals: 0,
-      lab: 0,
-      maintenance: 0,
-    };
-    roTemplates.forEach((t) => {
-      map[t.categoryId] = (map[t.categoryId] || 0) + 1;
-    });
-    return map;
-  }, [roTemplates]);
 
   const [filterDeptId, setFilterDeptId] = useState<string>('all_view');
   const [warehouseSearch, setWarehouseSearch] = useState<string>('');
@@ -234,8 +165,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
     return { safeCols, safeRows };
   };
 
-  const handleOpenBuilder = (tbl?: CustomTable, presetDeptId?: string, cloneMode = false, roTemplateId?: string) => {
-    setEditingRoTplId(roTemplateId || null);
+  const handleOpenBuilder = (tbl?: CustomTable, presetDeptId?: string, cloneMode = false) => {
     if (tbl) {
       const { safeCols, safeRows } = sanitizeTable(tbl);
       const cfg = resolveTableEntryConfig({
@@ -250,9 +180,9 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
         setTitle(`${tbl.title} ${isEn ? '(Copy)' : '(نسخة إضافية)'}`);
         setTargetDeptId(presetDeptId || 'warehouse');
       } else {
-        setEditingTable(roTemplateId ? null : tbl);
+        setEditingTable(tbl);
         setTitle(tbl.title);
-        setTargetDeptId(roTemplateId ? 'warehouse' : tbl.targetDepartmentId);
+        setTargetDeptId(tbl.targetDepartmentId);
       }
       setEntryMode(cfg.mode);
       setParamColId(cfg.paramColId || safeCols[0]?.id || '');
@@ -283,92 +213,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
       setRows([{ col_1: isEn ? 'Unit A' : 'وحدة القياس A', col_2: 100, col_3: 105 }]);
     }
     setShowBuilder(true);
-  };
-
-  const handleOpenRoTemplateEditor = (tpl: RoWarehouseTemplate) => {
-    const asCustom: CustomTable = {
-      id: tpl.id,
-      title: isEn ? tpl.titleEn : tpl.titleAr,
-      targetDepartmentId: tpl.suggestedDeptId,
-      columns: tpl.columns.map((c) => ({ ...c })),
-      rows: tpl.rows.map((r) => applyFormulasToRow({ ...r }, tpl.columns)),
-      createdBy: currentUser.name,
-      createdAt: new Date().toISOString(),
-      entryMode: tpl.entryMode,
-      paramColId: tpl.paramColId,
-      unitColId: tpl.unitColId,
-      lockStructure: tpl.lockStructure,
-    };
-    setPreviewRoTplId(null);
-    handleOpenBuilder(asCustom, 'warehouse', false, tpl.id);
-  };
-
-  const handleRenameRoTemplate = (tplId: string, newName: string) => {
-    const trimmed = newName.trim();
-    if (!trimmed) {
-      showNotice('error', isEn ? 'Template name cannot be empty.' : 'لا يمكن أن يكون اسم القالب فارغاً.');
-      return;
-    }
-    setRoState((prev) => ({
-      ...prev,
-      editedById: {
-        ...prev.editedById,
-        [tplId]: {
-          ...(prev.editedById[tplId] || {}),
-          ...(isEn ? { titleEn: trimmed } : { titleAr: trimmed }),
-        },
-      },
-    }));
-    setRenamingRoTplId(null);
-    showNotice('success', isEn ? `Renamed template to "${trimmed}"` : `تمت إعادة تسمية القالب إلى "${trimmed}"`);
-  };
-
-  const handleDeleteRoTemplate = (tpl: RoWarehouseTemplate) => {
-    setRoState((prev) => ({
-      ...prev,
-      deletedIds: prev.deletedIds.includes(tpl.id) ? prev.deletedIds : [...prev.deletedIds, tpl.id],
-    }));
-    setPendingDeleteRoTplId(null);
-    if (previewRoTplId === tpl.id) setPreviewRoTplId(null);
-    showNotice(
-      'success',
-      isEn ? `Deleted template "${tpl.titleEn}"` : `تم حذف القالب "${tpl.titleAr}"`
-    );
-  };
-
-  const handleRestoreAllRoTemplates = () => {
-    setRoState({ deletedIds: [], editedById: {} });
-    setPendingDeleteRoTplId(null);
-    showNotice(
-      'success',
-      isEn ? 'Restored all 500 RO desalination templates to default.' : 'تمت استعادة جميع قوالب التناضح العكسي الـ 500 بنجاح.'
-    );
-  };
-
-  const handleDeployRoTemplate = (tpl: RoWarehouseTemplate, deptId?: string) => {
-    const destination = deptId || roDeployTargetById[tpl.id] || tpl.suggestedDeptId;
-    const tblTitle = isEn ? tpl.titleEn : tpl.titleAr;
-    const newTbl: CustomTable = {
-      id: `tbl-${tpl.id}-${Date.now()}`,
-      title: tblTitle,
-      targetDepartmentId: destination,
-      columns: tpl.columns.map((c) => ({ ...c })),
-      rows: tpl.rows.map((r) => applyFormulasToRow({ ...r }, tpl.columns)),
-      createdBy: `${currentUser.name} (${isEn ? 'RO 500 Bank' : 'مخزن قوالب RO'})`,
-      createdAt: new Date().toISOString(),
-      operationalDay: destination === 'warehouse' ? undefined : getOperationalDayKey(),
-      entryMode: tpl.entryMode,
-      paramColId: tpl.paramColId,
-      unitColId: tpl.unitColId,
-      lockStructure: tpl.lockStructure,
-    };
-    onSaveCustomTable(newTbl);
-    showNotice(
-      'success',
-      isEn
-        ? `Deployed "${tblTitle}" to: ${getTargetLabel(destination)}`
-        : `تم إنزال القالب "${tblTitle}" إلى: ${getTargetLabel(destination)}`
-    );
   };
 
   const handleLoadPlantTemplate = (tpl: PlantTableTemplate, deployDirectly = false) => {
@@ -403,7 +247,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
 
   useEffect(() => {
     if (initialTargetDeptId) {
-      setWorkspaceMode('active_warehouse');
       setFilterDeptId('all_view');
       setImportTargetDeptId(initialTargetDeptId);
       handleOpenBuilder(undefined, initialTargetDeptId);
@@ -835,60 +678,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
     const resolvedUnitCol =
       entryMode === 'rows' && unitColId && unitColId !== resolvedParamCol ? unitColId : undefined;
 
-    if (editingRoTplId) {
-      const updatedPatch: Partial<RoWarehouseTemplate> = {
-        ...(isEn ? { titleEn: title.trim() } : { titleAr: title.trim() }),
-        columns: columns.map((c) => ({ ...c })),
-        rows: computedRows,
-        entryMode,
-        paramColId: resolvedParamCol,
-        unitColId: resolvedUnitCol,
-        lockStructure,
-      };
-      setRoState((prev) => ({
-        ...prev,
-        editedById: {
-          ...prev.editedById,
-          [editingRoTplId]: {
-            ...(prev.editedById[editingRoTplId] || {}),
-            ...updatedPatch,
-          },
-        },
-      }));
-
-      if (targetDeptId !== 'warehouse') {
-        const deployedTbl: CustomTable = {
-          id: `tbl-${editingRoTplId}-${Date.now()}`,
-          title: title.trim(),
-          targetDepartmentId: targetDeptId,
-          columns: columns.map((c) => ({ ...c })),
-          rows: computedRows,
-          createdBy: `${currentUser.name} (${isEn ? 'RO 500 Bank' : 'مخزن قوالب RO'})`,
-          createdAt: new Date().toISOString(),
-          operationalDay: getOperationalDayKey(),
-          entryMode,
-          paramColId: resolvedParamCol,
-          unitColId: resolvedUnitCol,
-          lockStructure,
-        };
-        onSaveCustomTable(deployedTbl);
-      }
-
-      setEditingRoTplId(null);
-      setShowBuilder(false);
-      showNotice(
-        'success',
-        targetDeptId !== 'warehouse'
-          ? isEn
-            ? `Saved template "${title.trim()}" & deployed a live copy to ${getTargetLabel(targetDeptId)}`
-            : `تم حفظ تعديلات القالب "${title.trim()}" وإنزال نسخة إلى: ${getTargetLabel(targetDeptId)}`
-          : isEn
-          ? `Updated RO template "${title.trim()}" (${columns.length} cols, ${computedRows.length} rows)`
-          : `تم حفظ تعديلات القالب "${title.trim()}" في مخزن الـ 500 قالب بنجاح`
-      );
-      return;
-    }
-
     const newTbl: CustomTable = {
       id: editingTable?.id || `tbl-${Date.now()}`,
       title: title.trim(),
@@ -1147,589 +936,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
         </div>
       )}
 
-      {/* Workspace Mode Switcher: 500 RO Template Bank vs Active Deployed Warehouse */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => setWorkspaceMode('ro_bank')}
-          className={`p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${isRtl ? 'text-right' : 'text-left'}`}
-          style={
-            workspaceMode === 'ro_bank'
-              ? { backgroundColor: `${accentColor}1e`, borderColor: accentColor, color: textCol }
-              : { backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }
-          }
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${accentColor}25`, color: accentColor }}
-            >
-              <Layers className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-bold text-xs sm:text-sm truncate" style={{ color: textCol }}>
-                {isEn ? 'RO Desalination Table Bank (5 Sections)' : 'مخزن جداول محطات التناضح العكسي RO (5 أقسام)'}
-              </div>
-              <div className="text-[11px] truncate" style={{ color: mutedCol }}>
-                {isEn
-                  ? `${roTemplates.length} templates • 100 per section (Preview, Edit, Rename, Delete, Download)`
-                  : `${roTemplates.length} قالب جاهز • 100 قالب بكل قسم (معاينة، تعديل، تسمية، حذف، تنزيل)`}
-              </div>
-            </div>
-          </div>
-          <span
-            className="px-2.5 py-1 rounded-lg text-xs font-extrabold shrink-0"
-            style={{ backgroundColor: accentColor, color: accentText }}
-            data-keep-white="true"
-          >
-            {roTemplates.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setWorkspaceMode('active_warehouse')}
-          className={`p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${isRtl ? 'text-right' : 'text-left'}`}
-          style={
-            workspaceMode === 'active_warehouse'
-              ? { backgroundColor: `${accentColor}1e`, borderColor: accentColor, color: textCol }
-              : { backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }
-          }
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${accentColor}25`, color: accentColor }}
-            >
-              <Archive className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-bold text-xs sm:text-sm truncate" style={{ color: textCol }}>
-                {isEn ? 'Active Tables & Deployed Sheets' : 'الجداول النشطة والمُنزَّلة بالأقسام'}
-              </div>
-              <div className="text-[11px] truncate" style={{ color: mutedCol }}>
-                {isEn
-                  ? `${customTables.length} live tables (${deployedCount} deployed, ${warehouseOnlyCount} stored)`
-                  : `${customTables.length} جدول فعلي (${deployedCount} مُنزَّل بالأقسام، ${warehouseOnlyCount} بالمخزن)`}
-              </div>
-            </div>
-          </div>
-          <span
-            className="px-2.5 py-1 rounded-lg text-xs font-bold border shrink-0"
-            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-          >
-            {customTables.length}
-          </span>
-        </button>
-      </div>
-
-      {/* 500 RO Desalination Templates Warehouse (5 Sections x 100) */}
-      {workspaceMode === 'ro_bank' && (() => {
-        const activeCatMeta =
-          RO_TEMPLATE_CATEGORIES.find((c) => c.id === activeRoCategory) || RO_TEMPLATE_CATEGORIES[0];
-        const q = roSearch.trim().toLowerCase();
-        const filteredRo = roTemplates.filter((tpl) => {
-          if (!(q && roSearchAllCategories) && tpl.categoryId !== activeRoCategory) {
-            return false;
-          }
-          if (!q) return true;
-          const hay = `${tpl.id} ${tpl.titleAr} ${tpl.titleEn} ${tpl.descAr} ${tpl.descEn} ${tpl.columns
-            .map((c) => c.name)
-            .join(' ')}`.toLowerCase();
-          return hay.includes(q);
-        });
-        const RO_PAGE_SIZE = 20;
-        const totalPages = Math.max(1, Math.ceil(filteredRo.length / RO_PAGE_SIZE));
-        const safePage = Math.min(roPage, totalPages);
-        const startIdx = (safePage - 1) * RO_PAGE_SIZE;
-        const pagedRo = filteredRo.slice(startIdx, startIdx + RO_PAGE_SIZE);
-        const hasModifications = roState.deletedIds.length > 0 || Object.keys(roState.editedById).length > 0;
-
-        return (
-          <div className="space-y-4">
-            {/* 5 Ordered Categories Grid */}
-            <div
-              className="p-4 rounded-2xl border shadow-lg space-y-3"
-              style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
-            >
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: borderCol }}>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold flex items-center gap-2" style={{ color: textCol }}>
-                    <Layers className="w-4 h-4" style={{ color: accentColor }} />
-                    <span>
-                      {isEn
-                        ? '5 Engineering Sections • 100 RO Templates Per Section'
-                        : 'الأقسام الهندسية الخمسة لجداول التناضح العكسي (100 قالب جاهز في كل قسم)'}
-                    </span>
-                  </h3>
-                  <p className="text-[11px] mt-0.5" style={{ color: mutedCol }}>
-                    {isEn
-                      ? 'Modeled after international SWRO/BWRO plant logs (SDI15, NPF, ERD, Boron/LSI, CIP, SEC). Preview, edit, rename, delete, download Excel, or deploy.'
-                      : 'مصممة وفق معايير محطات التحلية العالمية (SDI₁₅، التطبيع NPF، استرجاع الطاقة ERD، البورون وLSI، الغسيل CIP، الطاقة SEC) — جاهزة للمعاينة والتعديل والتسمية والحذف والتنزيل.'}
-                  </p>
-                </div>
-                {hasModifications && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreAllRoTemplates}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition flex items-center gap-1.5 shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>
-                      {isEn
-                        ? `Restore Default 500 (${roState.deletedIds.length} deleted)`
-                        : `استعادة جميع القوالب (${roState.deletedIds.length} محذوف)`}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* 5 Category Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                {RO_TEMPLATE_CATEGORIES.map((cat) => {
-                  const isActive = activeRoCategory === cat.id && !(q && roSearchAllCategories);
-                  const count = roCategoryCounts[cat.id] || 0;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveRoCategory(cat.id);
-                        setRoPage(1);
-                      }}
-                      className={`p-3 rounded-xl border transition flex flex-col justify-between gap-2 ${isRtl ? 'text-right' : 'text-left'}`}
-                      style={
-                        isActive
-                          ? {
-                              backgroundColor: `${cat.badgeColor}1d`,
-                              borderColor: cat.badgeColor,
-                              boxShadow: `0 0 0 1px ${cat.badgeColor}44`,
-                            }
-                          : { backgroundColor: cardAltBg, borderColor: borderCol }
-                      }
-                    >
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: cat.badgeColor }}
-                        />
-                        <span
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold"
-                          style={{
-                            backgroundColor: isActive ? cat.badgeColor : cardBg,
-                            color: isActive ? '#ffffff' : mutedCol,
-                          }}
-                          data-keep-white={isActive ? 'true' : undefined}
-                        >
-                          {isEn ? `${count} templates` : `${count} قالب`}
-                        </span>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold leading-snug" style={{ color: textCol }}>
-                          {isEn ? cat.nameEn : cat.nameAr}
-                        </div>
-                        <div className="text-[10px] mt-1 line-clamp-2" style={{ color: mutedCol }}>
-                          {isEn ? cat.descEn : cat.descAr}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Search & Active Category Bar */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2 border-t" style={{ borderColor: borderCol }}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className="px-2.5 py-1 rounded-lg text-xs font-bold"
-                    style={{ backgroundColor: `${activeCatMeta.badgeColor}20`, color: activeCatMeta.badgeColor }}
-                  >
-                    {q && roSearchAllCategories
-                      ? isEn ? 'Searching Across All 5 Sections' : 'البحث في جميع الأقسام الـ 5'
-                      : isEn ? activeCatMeta.nameEn : activeCatMeta.nameAr}
-                  </span>
-                  <span className="text-xs font-semibold" style={{ color: mutedCol }}>
-                    {isEn
-                      ? `Showing ${filteredRo.length === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + RO_PAGE_SIZE, filteredRo.length)} of ${filteredRo.length}`
-                      : `عرض ${filteredRo.length === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + RO_PAGE_SIZE, filteredRo.length)} من أصل ${filteredRo.length} قالب`}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-[11px] cursor-pointer select-none px-2.5 py-1.5 rounded-xl border" style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}>
-                    <input
-                      type="checkbox"
-                      checked={roSearchAllCategories}
-                      onChange={(e) => {
-                        setRoSearchAllCategories(e.target.checked);
-                        setRoPage(1);
-                      }}
-                      className="accent-cyan-500 rounded"
-                    />
-                    <span>{isEn ? 'Search all 500' : 'بحث في كل الـ 500'}</span>
-                  </label>
-
-                  <div
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl border w-full sm:w-72"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-                  >
-                    <Search className="w-4 h-4 shrink-0" style={{ color: mutedCol }} />
-                    <input
-                      type="text"
-                      value={roSearch}
-                      onChange={(e) => {
-                        setRoSearch(e.target.value);
-                        setRoPage(1);
-                      }}
-                      placeholder={isEn ? 'Search code, title, parameter...' : 'ابحث بالرمز أو اسم الجدول أو العمود...'}
-                      className="bg-transparent text-xs flex-1 focus:outline-none"
-                      style={{ color: textCol }}
-                    />
-                    {roSearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRoSearch('');
-                          setRoPage(1);
-                        }}
-                        className="opacity-70 hover:opacity-100"
-                        style={{ color: mutedCol }}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Templates Cards Grid */}
-            {pagedRo.length === 0 ? (
-              <div
-                className="p-8 rounded-2xl border border-dashed text-center space-y-2"
-                style={{ backgroundColor: cardBg, borderColor: borderCol }}
-              >
-                <FileSpreadsheet className="w-10 h-10 mx-auto opacity-40" style={{ color: accentColor }} />
-                <div className="text-sm font-bold" style={{ color: textCol }}>
-                  {isEn ? 'No RO templates match your filter' : 'لا توجد قوالب مطابقة للبحث في هذا القسم'}
-                </div>
-                {roState.deletedIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreAllRoTemplates}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-amber-500/40 bg-amber-500/10 text-amber-400"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Restore Deleted Templates' : 'استعادة القوالب المحذوفة'}</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                {pagedRo.map((tpl) => {
-                  const catMeta =
-                    RO_TEMPLATE_CATEGORIES.find((c) => c.id === tpl.categoryId) || activeCatMeta;
-                  const displayTitle = isEn ? tpl.titleEn : tpl.titleAr;
-                  const displayDesc = isEn ? tpl.descEn : tpl.descAr;
-                  const isEdited = Boolean(roState.editedById[tpl.id]);
-                  const isRenaming = renamingRoTplId === tpl.id;
-                  const isPendingDelete = pendingDeleteRoTplId === tpl.id;
-                  const selectedDeploy = roDeployTargetById[tpl.id] || tpl.suggestedDeptId;
-                  const safeCols = tpl.columns;
-                  const safeRows = tpl.rows.map((r) => applyFormulasToRow({ ...r }, safeCols));
-
-                  return (
-                    <div
-                      key={tpl.id}
-                      className="rounded-2xl border p-4 shadow-md flex flex-col justify-between gap-3 transition-colors"
-                      style={{ backgroundColor: cardBg, borderColor: borderCol }}
-                    >
-                      <div className="space-y-2">
-                        {/* Top Badges */}
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border"
-                              style={{
-                                backgroundColor: `${catMeta.badgeColor}1a`,
-                                borderColor: `${catMeta.badgeColor}44`,
-                                color: catMeta.badgeColor,
-                              }}
-                            >
-                              {tpl.id.toUpperCase()}
-                            </span>
-                            <span
-                              className="px-2 py-0.5 rounded-md text-[10px] font-semibold border"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                            >
-                              {tpl.entryMode === 'rows'
-                                ? isEn ? 'Matrix' : 'مصفوفة'
-                                : isEn ? 'Columns' : 'أعمدة'}
-                            </span>
-                            {safeCols.some((c) => c.formula) && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                {isEn ? 'Formula' : 'معادلات'}
-                              </span>
-                            )}
-                            {isEdited && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                {isEn ? 'Edited' : 'مُعدَّل'}
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[10px]" style={{ color: mutedCol }}>
-                            {isEn ? `${safeCols.length} cols • ${safeRows.length} rows` : `${safeCols.length} عمود • ${safeRows.length} صف`}
-                          </span>
-                        </div>
-
-                        {/* Title or Inline Rename Input */}
-                        {isRenaming ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              autoFocus
-                              value={renameRoDraft}
-                              onChange={(e) => setRenameRoDraft(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleRenameRoTemplate(tpl.id, renameRoDraft);
-                                if (e.key === 'Escape') setRenamingRoTplId(null);
-                              }}
-                              className="flex-1 rounded-lg px-2.5 py-1.5 text-xs border focus:outline-none"
-                              style={{ backgroundColor: cardAltBg, borderColor: accentColor, color: textCol }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRenameRoTemplate(tpl.id, renameRoDraft)}
-                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 transition"
-                              style={{ color: '#ffffff' }}
-                              data-keep-white="true"
-                              title={isEn ? 'Save Name' : 'حفظ التسمية'}
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setRenamingRoTplId(null)}
-                              className="p-1.5 rounded-lg border"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                              title={isEn ? 'Cancel' : 'إلغاء'}
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <h4 className="font-bold text-xs sm:text-sm leading-snug" style={{ color: textCol }}>
-                            {displayTitle}
-                          </h4>
-                        )}
-
-                        <p className="text-[11px] leading-relaxed line-clamp-2" style={{ color: mutedCol }}>
-                          {displayDesc}
-                        </p>
-
-                        {/* Column Preview Chips */}
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {safeCols.slice(0, 4).map((col) => (
-                            <span
-                              key={col.id}
-                              className="px-1.5 py-0.5 rounded text-[10px] border truncate max-w-[140px]"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                            >
-                              {col.name}
-                            </span>
-                          ))}
-                          {safeCols.length > 4 && (
-                            <span className="text-[10px] px-1" style={{ color: accentColor }}>
-                              +{safeCols.length - 4}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Template Card Actions: Preview, Edit, Rename, Download, Delete + Deploy */}
-                      <div className="space-y-2 pt-2.5 border-t" style={{ borderColor: borderCol }}>
-                        {isPendingDelete ? (
-                          <div className="flex items-center justify-between gap-2 p-2 rounded-xl border border-rose-500/40 bg-rose-500/10">
-                            <span className="text-[11px] font-bold text-rose-400">
-                              {isEn ? 'Delete this template?' : 'تأكيد حذف القالب؟'}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRoTemplate(tpl)}
-                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-bold"
-                                style={{ color: '#ffffff' }}
-                                data-keep-white="true"
-                              >
-                                {isEn ? 'Delete' : 'نعم، احذف'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPendingDeleteRoTplId(null)}
-                                className="px-2.5 py-1 rounded-lg border text-[11px]"
-                                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                              >
-                                {isEn ? 'Cancel' : 'إلغاء'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewRoTplId(tpl.id)}
-                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 hover:opacity-90"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                              title={isEn ? 'Preview template' : 'معاينة الجدول'}
-                            >
-                              <Eye className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                              <span>{isEn ? 'Preview' : 'معاينة'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRoTemplateEditor(tpl)}
-                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 hover:opacity-90"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
-                              title={isEn ? 'Edit columns, formulas & rows' : 'تعديل الأعمدة والمعادلات والصفوف'}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>{isEn ? 'Edit' : 'تعديل'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRenamingRoTplId(tpl.id);
-                                setRenameRoDraft(displayTitle);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 hover:opacity-90"
-                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                              title={isEn ? 'Rename template' : 'إعادة تسمية القالب'}
-                            >
-                              <Tag className="w-3.5 h-3.5 text-amber-400" />
-                              <span>{isEn ? 'Rename' : 'تسمية'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => exportCustomTableToExcel(displayTitle, safeCols, safeRows)}
-                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-700/50 bg-emerald-600/15 text-emerald-400 hover:bg-emerald-600/25 transition flex items-center gap-1"
-                              title={isEn ? 'Download Excel (.xlsx)' : 'تنزيل ملف Excel'}
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>{isEn ? 'Download' : 'تنزيل'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteRoTplId(tpl.id)}
-                              className="p-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition ms-auto"
-                              title={isEn ? 'Delete template' : 'حذف القالب'}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Quick Deploy to Plant Department */}
-                        <div className="flex items-center gap-1.5">
-                          <select
-                            value={selectedDeploy}
-                            onChange={(e) =>
-                              setRoDeployTargetById((prev) => ({ ...prev, [tpl.id]: e.target.value }))
-                            }
-                            className="flex-1 min-w-0 rounded-lg px-2 py-1 text-[11px] border focus:outline-none"
-                            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                          >
-                            <option value="warehouse">{isEn ? 'Active Warehouse' : 'مخزن الجداول النشطة'}</option>
-                            <option value="all">{isEn ? 'All Departments' : 'جميع الأقسام'}</option>
-                            {departments.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {d.code} - {getDeptDisplayName(d, lang)}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => handleDeployRoTemplate(tpl, selectedDeploy)}
-                            className="btn-accent px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 shrink-0 hover:opacity-90 transition"
-                            style={{ backgroundColor: accentColor, color: accentText }}
-                            data-keep-white="true"
-                          >
-                            <Send className="w-3 h-3" />
-                            <span>{isEn ? 'Deploy' : 'إنزال'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Pagination Bar */}
-            {totalPages > 1 && (
-              <div
-                className="p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2"
-                style={{ backgroundColor: cardBg, borderColor: borderCol }}
-              >
-                <span className="text-xs font-semibold" style={{ color: mutedCol }}>
-                  {isEn
-                    ? `Page ${safePage} of ${totalPages} (${filteredRo.length} templates)`
-                    : `صفحة ${safePage} من ${totalPages} (${filteredRo.length} قالب)`}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => setRoPage((p) => Math.max(1, p - 1))}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-40 flex items-center gap-1"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  >
-                    {isRtl ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
-                    <span>{isEn ? 'Prev' : 'السابق'}</span>
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                    const active = pageNum === safePage;
-                    return (
-                      <button
-                        key={pageNum}
-                        type="button"
-                        onClick={() => setRoPage(pageNum)}
-                        className="w-8 h-8 rounded-lg text-xs font-bold border transition"
-                        style={
-                          active
-                            ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-                            : { backgroundColor: cardAltBg, color: mutedCol, borderColor: borderCol }
-                        }
-                        data-keep-white={active ? 'true' : undefined}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  })}
-
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setRoPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-40 flex items-center gap-1"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  >
-                    <span>{isEn ? 'Next' : 'التالي'}</span>
-                    {isRtl ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Warehouse Filter & Department Summary */}
-      {workspaceMode === 'active_warehouse' && (
       <div
         className="p-4 rounded-2xl border shadow-lg space-y-3 transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: borderCol }}
@@ -1833,10 +1039,8 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
           })}
         </div>
       </div>
-      )}
 
       {/* Warehouse Tables List */}
-      {workspaceMode === 'active_warehouse' && (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold flex items-center gap-2" style={{ color: textCol }}>
@@ -2159,7 +1363,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
           </div>
         )}
       </div>
-      )}
 
       {/* Table Builder Modal */}
       {showBuilder && (
@@ -2171,20 +1374,12 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
             <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: borderCol }}>
               <div>
                 <h3 className="text-base sm:text-lg font-bold" style={{ color: textCol }}>
-                  {editingRoTplId
-                    ? isEn
-                      ? `Edit RO Warehouse Template (${editingRoTplId.toUpperCase()})`
-                      : `تعديل قالب جدول RO (${editingRoTplId.toUpperCase()})`
-                    : editingTable
+                  {editingTable
                     ? isEn ? 'Edit Table Configuration' : 'تعديل إعدادات الجدول'
                     : isEn ? 'Design New Table in Warehouse' : 'تصميم جدول جديد في المخزن'}
                 </h3>
                 <p className="text-[11px] mt-0.5" style={{ color: mutedCol }}>
-                  {editingRoTplId
-                    ? isEn
-                      ? 'Changes save directly back to the 500-Template RO Warehouse (choose a department to also deploy a live copy).'
-                      : 'تُحفظ التعديلات مباشرة داخل مخزن قوالب الـ 500 (ويمكنك اختيار قسم لإنزال نسخة فورية له).'
-                    : isEn
+                  {isEn
                     ? 'Save in the warehouse first or deploy directly to any department.'
                     : 'يمكن حفظ الجدول في المخزن أولاً أو إنزاله مباشرة لأي قسم من الأقسام.'}
                 </p>
@@ -2192,7 +1387,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
               <button
                 onClick={() => {
                   setShowBuilder(false);
-                  setEditingRoTplId(null);
                 }}
                 style={{ color: mutedCol }}
                 className="p-1 hover:opacity-80"
@@ -2671,7 +1865,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                   type="button"
                   onClick={() => {
                     setShowBuilder(false);
-                    setEditingRoTplId(null);
                   }}
                   className="px-4 py-2 text-xs font-medium rounded-xl border transition"
                   style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
@@ -2686,9 +1879,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                 >
                   <Save className="w-4 h-4" />
                   <span>
-                    {editingRoTplId
-                      ? isEn ? 'Save Template Changes' : 'حفظ تعديلات القالب'
-                      : editingTable
+                    {editingTable
                       ? isEn ? 'Save Table Changes' : 'حفظ تعديلات الجدول'
                       : isEn ? 'Save Table' : 'حفظ الجدول'}
                   </span>
@@ -2930,206 +2121,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>{isEn ? `Confirm Import (${importSheets.length} sheet)` : `تأكيد واستيراد (${importSheets.length})`}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* RO 500 Template Preview Modal */}
-      {previewRoTplId && (() => {
-        const tpl = roTemplates.find((t) => t.id === previewRoTplId);
-        if (!tpl) return null;
-        const catMeta =
-          RO_TEMPLATE_CATEGORIES.find((c) => c.id === tpl.categoryId) || RO_TEMPLATE_CATEGORIES[0];
-        const displayTitle = isEn ? tpl.titleEn : tpl.titleAr;
-        const displayDesc = isEn ? tpl.descEn : tpl.descAr;
-        const safeCols = tpl.columns;
-        const safeRows = tpl.rows.map((r) => applyFormulasToRow({ ...r }, safeCols));
-        const selectedDeploy = roDeployTargetById[tpl.id] || tpl.suggestedDeptId;
-
-        return (
-          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-            <div
-              className="border rounded-2xl max-w-5xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
-              style={{ backgroundColor: cardBg, borderColor: `${catMeta.badgeColor}66` }}
-            >
-              <div className="flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: borderCol }}>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border"
-                      style={{
-                        backgroundColor: `${catMeta.badgeColor}20`,
-                        borderColor: `${catMeta.badgeColor}55`,
-                        color: catMeta.badgeColor,
-                      }}
-                    >
-                      {tpl.id.toUpperCase()}
-                    </span>
-                    <span className="text-[11px] font-semibold" style={{ color: catMeta.badgeColor }}>
-                      {isEn ? catMeta.nameEn : catMeta.nameAr}
-                    </span>
-                    <span
-                      className="px-2 py-0.5 rounded text-[10px] border"
-                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                    >
-                      {tpl.entryMode === 'rows'
-                        ? isEn ? 'Matrix Entry' : 'نظام المصفوفة'
-                        : isEn ? 'Column Entry' : 'نظام الأعمدة'}
-                    </span>
-                  </div>
-                  <h3 className="text-base sm:text-lg font-bold" style={{ color: textCol }}>
-                    {displayTitle}
-                  </h3>
-                  <p className="text-xs" style={{ color: mutedCol }}>
-                    {displayDesc}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPreviewRoTplId(null)}
-                  className="p-1.5 rounded-lg opacity-80 hover:opacity-100"
-                  style={{ color: mutedCol }}
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Full Table Preview */}
-              <div className="overflow-x-auto max-h-[48vh] rounded-xl border" style={{ borderColor: borderCol }}>
-                <table className={`w-full text-xs ${isRtl ? 'text-right' : 'text-left'}`}>
-                  <thead className="sticky top-0" style={{ backgroundColor: cardAltBg, color: mutedCol }}>
-                    <tr>
-                      {safeCols.map((c) => (
-                        <th key={c.id} className="p-2.5 font-bold whitespace-nowrap border-b" style={{ borderColor: borderCol }}>
-                          <div>{c.name}</div>
-                          {c.formula && (
-                            <span className="block text-[10px] font-mono text-amber-400 mt-0.5">
-                              {isEn ? 'Formula:' : 'معادلة:'} {c.formula}
-                            </span>
-                          )}
-                          {(c.min !== undefined || c.max !== undefined) && (
-                            <span className="block text-[10px] text-emerald-400 mt-0.5">
-                              {isEn ? 'Safe:' : 'الحد الآمن:'} {c.min ?? '—'} .. {c.max ?? '—'}
-                            </span>
-                          )}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y" style={{ borderColor: borderCol, color: textCol }}>
-                    {safeRows.map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {safeCols.map((c) => {
-                          const rawCell = row[c.id];
-                          const numCell =
-                            c.type === 'number' && rawCell !== '' && rawCell !== null && rawCell !== undefined
-                              ? Number(rawCell)
-                              : NaN;
-                          const outOfRange =
-                            c.type === 'number' &&
-                            Number.isFinite(numCell) &&
-                            ((typeof c.min === 'number' && numCell < c.min) ||
-                              (typeof c.max === 'number' && numCell > c.max));
-                          return (
-                            <td
-                              key={c.id}
-                              className="p-2.5 whitespace-nowrap"
-                              style={
-                                outOfRange
-                                  ? { backgroundColor: 'rgba(225, 29, 72, 0.14)', color: '#fb7185', fontWeight: 700 }
-                                  : undefined
-                              }
-                            >
-                              {rawCell !== undefined && rawCell !== null && rawCell !== '' ? String(rawCell) : '—'}
-                              {outOfRange && ' ⚠'}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Footer Controls */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t" style={{ borderColor: borderCol }}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenRoTemplateEditor(tpl)}
-                    className="px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition hover:opacity-90"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
-                  >
-                    <Edit3 className="w-4 h-4" />
-                    <span>{isEn ? 'Edit Template' : 'تعديل القالب'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewRoTplId(null);
-                      setRenamingRoTplId(tpl.id);
-                      setRenameRoDraft(displayTitle);
-                    }}
-                    className="px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition hover:opacity-90"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  >
-                    <Tag className="w-4 h-4 text-amber-400" />
-                    <span>{isEn ? 'Rename' : 'تسمية'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => exportCustomTableToExcel(displayTitle, safeCols, safeRows)}
-                    className="px-3 py-2 rounded-xl text-xs font-bold border border-emerald-700/50 bg-emerald-600/15 text-emerald-400 hover:bg-emerald-600/25 transition flex items-center gap-1.5"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>{isEn ? 'Download Excel' : 'تنزيل Excel'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRoTemplate(tpl)}
-                    className="px-3 py-2 rounded-xl text-xs font-bold border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition flex items-center gap-1.5"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>{isEn ? 'Delete' : 'حذف'}</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={selectedDeploy}
-                    onChange={(e) =>
-                      setRoDeployTargetById((prev) => ({ ...prev, [tpl.id]: e.target.value }))
-                    }
-                    className="rounded-xl px-2.5 py-2 text-xs border focus:outline-none"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  >
-                    <option value="warehouse">{isEn ? 'Active Warehouse' : 'مخزن الجداول النشطة'}</option>
-                    <option value="all">{isEn ? 'All Departments' : 'جميع الأقسام'}</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} - {getDeptDisplayName(d, lang)}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleDeployRoTemplate(tpl, selectedDeploy);
-                      setPreviewRoTplId(null);
-                    }}
-                    className="btn-accent px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 hover:opacity-90 transition shrink-0"
-                    style={{ backgroundColor: accentColor, color: accentText }}
-                    data-keep-white="true"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>{isEn ? 'Deploy Now' : 'إنزال للقسم'}</span>
                   </button>
                 </div>
               </div>

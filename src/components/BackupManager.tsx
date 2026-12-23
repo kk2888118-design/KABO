@@ -1,13 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Database, Download, RefreshCw, CheckCircle2, ShieldCheck, Clock } from 'lucide-react';
 import { BackupRecord } from '../types';
 import { Lang, getLocale } from '../utils/i18n';
+import { ThemeOption } from './SettingsView';
 
 interface BackupManagerProps {
   readings: any[];
   departments: any[];
   users: any[];
   lang?: Lang;
+  activeTheme?: ThemeOption;
+}
+
+const BACKUP_STORAGE_KEY = 'ro_kabo_hourly_backups_v2';
+
+function computePayloadSizeKb(payload: unknown): number {
+  try {
+    const json = JSON.stringify(payload);
+    return Math.max(1, Math.round((json.length * 2) / 1024));
+  } catch {
+    return 1;
+  }
 }
 
 export const BackupManager: React.FC<BackupManagerProps> = ({
@@ -15,43 +28,96 @@ export const BackupManager: React.FC<BackupManagerProps> = ({
   departments,
   users,
   lang = 'ar',
+  activeTheme,
 }) => {
   const isEn = lang === 'en';
   const locale = getLocale(lang);
-  const [backups, setBackups] = useState<BackupRecord[]>([
-    {
-      id: 'bk-1',
-      timestamp: new Date(Date.now() - 3600000).toISOString(),
-      sizeKb: 142,
-      version: 'v1.0.4',
-      data: { readingsCount: readings.length, deptsCount: departments.length }
-    },
-    {
-      id: 'bk-2',
-      timestamp: new Date(Date.now() - 7200000).toISOString(),
-      sizeKb: 139,
-      version: 'v1.0.4',
-      data: { readingsCount: readings.length - 1, deptsCount: departments.length }
+
+  const cardBg = activeTheme?.card || '#131c29';
+  const cardAltBg = activeTheme?.cardAlt || '#0e1724';
+  const borderCol = activeTheme?.border || '#1f3347';
+  const textCol = activeTheme?.text || '#f1f5f9';
+  const mutedCol = activeTheme?.muted || '#94a3b8';
+  const accentColor = activeTheme?.accent || '#00b4d8';
+  const accentText = activeTheme?.accentText || '#ffffff';
+
+  const [backups, setBackups] = useState<BackupRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 15);
+      }
+    } catch {
+      // ignore
     }
-  ]);
-  const [lastBackupTime, setLastBackupTime] = useState<string>(new Date().toLocaleTimeString(locale));
+    const initPayload = {
+      readingsCount: readings.length,
+      deptsCount: departments.length,
+      usersCount: users.length,
+    };
+    return [
+      {
+        id: `bk-init-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        sizeKb: computePayloadSizeKb({ departments, readings, users }),
+        version: 'v1.0.4',
+        data: initPayload,
+      },
+    ];
+  });
+
+  const [lastBackupTime, setLastBackupTime] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed[0]?.timestamp) {
+          return new Date(parsed[0].timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  });
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Simulate hourly automatic backup
   useEffect(() => {
-    const timer = setInterval(() => {
+    try {
+      localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backups.slice(0, 15)));
+    } catch {
+      // ignore quota errors
+    }
+  }, [backups]);
+
+  // Real hourly automatic snapshot (every 60 minutes)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const payload = {
+        timestamp: new Date().toISOString(),
+        plantName: 'RO. KABO Water Desalination Plant',
+        version: '1.0.4',
+        departments,
+        readings,
+        users,
+      };
       const newBk: BackupRecord = {
         id: `bk-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        sizeKb: Math.floor(Math.random() * 20) + 135,
+        timestamp: payload.timestamp,
+        sizeKb: computePayloadSizeKb(payload),
         version: 'v1.0.4',
-        data: { readingsCount: readings.length, deptsCount: departments.length, usersCount: users.length }
+        data: {
+          readingsCount: readings.length,
+          deptsCount: departments.length,
+          usersCount: users.length,
+        },
       };
-      setBackups(prev => [newBk, ...prev]);
-      setLastBackupTime(new Date().toLocaleTimeString(locale));
-    }, 60000);
+      setBackups((prev) => [newBk, ...prev].slice(0, 15));
+      setLastBackupTime(new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }));
+    }, 3600000);
 
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [readings, departments, users, locale]);
 
   const handleManualBackup = () => {
@@ -61,7 +127,7 @@ export const BackupManager: React.FC<BackupManagerProps> = ({
       version: '1.0.4',
       departments,
       readings,
-      users
+      users,
     };
 
     const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
@@ -74,141 +140,191 @@ export const BackupManager: React.FC<BackupManagerProps> = ({
 
     const newBk: BackupRecord = {
       id: `bk-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      sizeKb: Math.round(blob.size / 1024),
+      timestamp: backupPayload.timestamp,
+      sizeKb: Math.max(1, Math.round(blob.size / 1024)),
       version: 'v1.0.4',
-      data: backupPayload
+      data: {
+        readingsCount: readings.length,
+        deptsCount: departments.length,
+        usersCount: users.length,
+      },
     };
-    setBackups(prev => [newBk, ...prev]);
-    setLastBackupTime(new Date().toLocaleTimeString(locale));
+    setBackups((prev) => [newBk, ...prev].slice(0, 15));
+    setLastBackupTime(new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }));
     setNotice(
       isEn
         ? 'Instant backup created and downloaded successfully!'
         : 'تم إنشاء نسخة احتياطية فورية وتحميلها بنجاح!'
     );
-    setTimeout(() => setNotice(null), 4000);
+    window.setTimeout(() => setNotice(null), 4000);
   };
 
   return (
-    <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="space-y-4">
       {notice && (
-        <div className="p-3 rounded-xl border border-emerald-500/40 bg-emerald-950/70 text-emerald-200 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="p-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-cyan-950 p-6 rounded-2xl border border-slate-800 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      {/* Header */}
+      <div
+        className="p-4 sm:p-5 rounded-2xl border shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+        style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
+      >
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full bg-purple-500/25 text-purple-300 text-xs font-semibold border border-purple-500/40">
-              {isEn ? 'Data Protection & Auto Backups' : 'حماية البيانات والنسخ الاحتياطي التلقائي'}
-            </span>
-          </div>
-          <h2 className="text-2xl font-bold text-white">
-            {isEn ? 'Automatic Backup Manager (Hourly)' : 'إدارة النسخ الاحتياطي الآلي (كل ساعة)'}
-          </h2>
-          <p className="text-sm text-slate-300 mt-1">
+          <span
+            className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border mb-1.5"
+            style={{
+              backgroundColor: `${accentColor}1a`,
+              color: accentColor,
+              borderColor: `${accentColor}44`,
+            }}
+          >
+            {isEn ? 'Hourly Automatic Backup' : 'النسخ الاحتياطي التلقائي كل ساعة'}
+          </span>
+          <h3 className="text-base sm:text-lg font-bold" style={{ color: textCol }}>
+            {isEn ? 'Local Snapshot & Export Manager' : 'إدارة النسخ الاحتياطي المحلي والتصدير'}
+          </h3>
+          <p className="text-xs mt-0.5" style={{ color: mutedCol }}>
             {isEn
-              ? 'The system automatically creates a snapshot of all meter readings, departments, and users every hour.'
-              : 'يقوم النظام تلقائياً بإنشاء نسخة احتياطية مشفرة لجميع قراءات العدادات، بيانات الأقسام، والمستخدمين كل ساعة.'}
+              ? 'Creates an hourly snapshot of meter readings, departments, and users with one-click JSON export.'
+              : 'ينشئ نسخة احتياطية كل ساعة من القراءات والأقسام والمستخدمين مع إمكانية التحميل الفوري كملف JSON.'}
           </p>
         </div>
         <button
+          type="button"
           onClick={handleManualBackup}
           data-keep-white="true"
-          className="px-4 py-2.5 bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white text-xs font-bold rounded-xl shadow-lg transition flex items-center gap-2 shrink-0"
+          className="px-4 py-2.5 text-xs font-bold rounded-xl shadow-md transition hover:opacity-90 flex items-center gap-2 shrink-0"
+          style={{ backgroundColor: accentColor, color: accentText }}
         >
           <Download className="w-4 h-4" />
-          <span>{isEn ? 'Create Manual Backup Now' : 'إنشاء نسخة احتياطية يدوية الآن'}</span>
+          <span>{isEn ? 'Download Backup Now' : 'إنشاء وتحميل نسخة الآن'}</span>
         </button>
       </div>
 
-      {/* Status Card */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-slate-400">
+      {/* Summary Stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div
+          className="p-4 rounded-2xl border"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs" style={{ color: mutedCol }}>
               {isEn ? 'Auto Backup Status' : 'حالة النسخ التلقائي'}
             </span>
-            <RefreshCw className="w-4 h-4 text-emerald-400 animate-spin" style={{ animationDuration: '8s' }} />
+            <RefreshCw className="w-4 h-4 text-emerald-400 animate-spin" style={{ animationDuration: '10s' }} />
           </div>
-          <div className="text-lg font-bold text-emerald-400 flex items-center gap-1.5">
-            <CheckCircle2 className="w-5 h-5" />
+          <div className="text-base font-bold text-emerald-400 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" />
             <span>{isEn ? 'Active (Hourly)' : 'نشط (كل ساعة)'}</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {isEn ? `Last backup: moments ago (${lastBackupTime})` : `آخر نسخة: منذ دقائق قليلة (${lastBackupTime})`}
+          <div className="text-[11px] mt-1" style={{ color: mutedCol }}>
+            {isEn ? `Last snapshot: ${lastBackupTime}` : `آخر نسخة: ${lastBackupTime}`}
           </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-slate-400">
-              {isEn ? 'Total Saved Records' : 'إجمالي السجلات المحفوظة'}
+        <div
+          className="p-4 rounded-2xl border"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs" style={{ color: mutedCol }}>
+              {isEn ? 'Total Saved Records' : 'إجمالي السجلات'}
             </span>
-            <Database className="w-4 h-4 text-cyan-400" />
+            <Database className="w-4 h-4" style={{ color: accentColor }} />
           </div>
-          <div className="text-xl font-bold text-white">
+          <div className="text-base font-bold" style={{ color: textCol }}>
             {isEn
-              ? `${readings.length} readings + ${departments.length} depts`
-              : `${readings.length} قراءة + ${departments.length} أقسام`}
+              ? `${readings.length} readings • ${departments.length} depts`
+              : `${readings.length} قراءة • ${departments.length} أقسام`}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {isEn ? 'Protected & ready for export' : 'مشفرة بالكامل وآمنة'}
+          <div className="text-[11px] mt-1" style={{ color: mutedCol }}>
+            {isEn ? `${users.length} users included` : `تشمل ${users.length} مستخدم`}
           </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-slate-400">
-              {isEn ? 'Data Integrity & Safety' : 'أمان وحماية البيانات'}
+        <div
+          className="p-4 rounded-2xl border"
+          style={{ backgroundColor: cardBg, borderColor: borderCol }}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs" style={{ color: mutedCol }}>
+              {isEn ? 'Export Format' : 'صيغة التصدير'}
             </span>
             <ShieldCheck className="w-4 h-4 text-purple-400" />
           </div>
-          <div className="text-xl font-bold text-white">
-            {isEn ? 'Standards Compliant' : 'متوافق مع المعايير'}
+          <div className="text-base font-bold" style={{ color: textCol }}>
+            JSON
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {isEn ? 'One-click JSON download & restore' : 'استعادة سريعة بضغطة زر واحدة'}
+          <div className="text-[11px] mt-1" style={{ color: mutedCol }}>
+            {isEn ? 'Ready for offline archiving' : 'جاهز للحفظ والاسترجاع'}
           </div>
         </div>
       </div>
 
-      {/* Backups List */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <h3 className="font-bold text-white text-sm flex items-center gap-2">
-            <Clock className="w-4 h-4 text-purple-400" />
+      {/* Backups History */}
+      <div
+        className="rounded-2xl border overflow-hidden shadow-lg"
+        style={{ backgroundColor: cardBg, borderColor: borderCol }}
+      >
+        <div
+          className="px-4 py-3 border-b flex items-center justify-between"
+          style={{ borderColor: borderCol, backgroundColor: cardAltBg }}
+        >
+          <h4 className="font-bold text-xs sm:text-sm flex items-center gap-2" style={{ color: textCol }}>
+            <Clock className="w-4 h-4" style={{ color: accentColor }} />
             <span>{isEn ? 'Hourly Backup History' : 'سجل النسخ الاحتياطية الساعية'}</span>
-          </h3>
-          <span className="text-xs text-slate-400">
-            {isEn ? `${backups.length} backups available` : `${backups.length} نسخة متوفرة`}
+          </h4>
+          <span className="text-[11px]" style={{ color: mutedCol }}>
+            {isEn ? `${backups.length} saved` : `${backups.length} نسخة`}
           </span>
         </div>
 
-        <div className="divide-y divide-slate-800">
-          {backups.map(bk => (
-            <div key={bk.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-800/40 transition">
+        <div className="divide-y" style={{ borderColor: borderCol }}>
+          {backups.map((bk) => (
+            <div
+              key={bk.id}
+              className="p-3.5 sm:p-4 flex items-center justify-between gap-3"
+              style={{ borderColor: borderCol }}
+            >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2.5 rounded-xl bg-purple-500/25 text-purple-300 border border-purple-500/30 shrink-0">
+                <div
+                  className="p-2 rounded-xl border shrink-0"
+                  style={{
+                    backgroundColor: `${accentColor}15`,
+                    borderColor: `${accentColor}33`,
+                    color: accentColor,
+                  }}
+                >
                   <Database className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="font-bold text-xs sm:text-sm text-white truncate">
-                    {isEn ? 'Automatic Backup - ' : 'نسخة احتياطية تلقائية - '}
+                  <div className="font-bold text-xs sm:text-sm truncate" style={{ color: textCol }}>
+                    {isEn ? 'Snapshot - ' : 'نسخة احتياطية - '}
                     {new Date(bk.timestamp).toLocaleString(locale)}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
+                  <div className="text-[11px] mt-0.5" style={{ color: mutedCol }}>
                     {isEn
-                      ? `Size: ${bk.sizeKb} KB • Version: ${bk.version} • Records: ${bk.data.readingsCount || readings.length}`
-                      : `الحجم: ${bk.sizeKb} KB • الإصدار: ${bk.version} • عدد السجلات: ${bk.data.readingsCount || readings.length}`}
+                      ? `~${bk.sizeKb} KB • ${bk.data?.readingsCount ?? readings.length} readings • ${bk.data?.deptsCount ?? departments.length} depts`
+                      : `~${bk.sizeKb} KB • ${bk.data?.readingsCount ?? readings.length} قراءة • ${bk.data?.deptsCount ?? departments.length} أقسام`}
                   </div>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => {
-                  const blob = new Blob([JSON.stringify(bk.data, null, 2)], { type: 'application/json' });
+                  const fullPayload = {
+                    timestamp: bk.timestamp,
+                    plantName: 'RO. KABO Water Desalination Plant',
+                    version: bk.version,
+                    departments,
+                    readings,
+                    users,
+                  };
+                  const blob = new Blob([JSON.stringify(fullPayload, null, 2)], { type: 'application/json' });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
@@ -216,7 +332,12 @@ export const BackupManager: React.FC<BackupManagerProps> = ({
                   a.click();
                   URL.revokeObjectURL(url);
                 }}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg text-xs font-semibold border border-slate-700 transition flex items-center gap-1 shrink-0"
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border transition hover:opacity-90 flex items-center gap-1 shrink-0"
+                style={{
+                  backgroundColor: cardAltBg,
+                  borderColor: borderCol,
+                  color: accentColor,
+                }}
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Download' : 'تحميل'}</span>

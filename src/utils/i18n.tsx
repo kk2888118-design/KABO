@@ -114,7 +114,7 @@ export function getDeptNameById(deptId: string, fallback: string, lang: Lang): s
 }
 
 const THEME_NAMES_EN: Record<string, string> = {
-  // 20 Dark
+  // 10 Dark
   sea: 'Calm Ocean Blue',
   rose: 'Warm Night Rose',
   emerald: 'Deep Emerald Night',
@@ -125,17 +125,7 @@ const THEME_NAMES_EN: Record<string, string> = {
   silver: 'Sleek Metallic Slate',
   coffee: 'Dark Espresso',
   'teal-deep': 'Abyss Teal',
-  'midnight-indigo': 'Midnight Indigo',
-  'arctic-ice': 'Arctic Dark Ice',
-  'crimson-noir': 'Crimson Noir',
-  'forest-moss': 'Deep Forest Moss',
-  'copper-forge': 'Copper Forge',
-  'obsidian-lime': 'Obsidian Lime',
-  'orchid-night': 'Orchid Night',
-  'petrol-blue': 'Deep Petrol Blue',
-  'volcano-ash': 'Volcanic Ash',
-  'sapphire-steel': 'Sapphire Steel',
-  // 20 Light
+  // 10 Light
   'light-sea': 'Daylight Sea Breeze',
   'light-mint': 'Fresh Mint Green',
   'light-sky': 'Clear Sky Blue',
@@ -146,16 +136,6 @@ const THEME_NAMES_EN: Record<string, string> = {
   'light-slate': 'Clean Classic Slate',
   'light-teal': 'Pure Aqua Teal',
   'light-ivory': 'Luxury Ivory Gold',
-  'light-indigo': 'Daylight Indigo',
-  'light-emerald': 'Crisp Emerald',
-  'light-coral': 'Soft Coral',
-  'light-arctic': 'Pure Arctic White',
-  'light-olive': 'Natural Olive',
-  'light-plum': 'Soft Daylight Plum',
-  'light-graphite': 'Pro Office Graphite',
-  'light-amber': 'Bright Warm Amber',
-  'light-cyan': 'Crystal Pure Cyan',
-  'light-cream': 'Classic Honey Cream',
 };
 
 export function getThemeDisplayName(id: string, arName: string, lang: Lang): string {
@@ -230,26 +210,6 @@ const PRESET_INFO_EN: Record<string, { name: string; subtitle: string }> = {
   'ts-slate-contrast': { name: 'High Contrast Slate', subtitle: 'Classic Slate × High Contrast' },
   'ts-aqua-grid': { name: 'Aqua Precision Grid', subtitle: 'Aqua Teal × High Density' },
   'ts-ivory-exec': { name: 'Executive Ivory', subtitle: 'Ivory Gold × Executive Luxury' },
-  'ts-indigo-island': { name: 'Midnight Islands', subtitle: 'Midnight Indigo × Floating Islands' },
-  'ts-arctic-horizon': { name: 'Arctic Horizon', subtitle: 'Arctic Ice × Horizon Gradient' },
-  'ts-crimson-ribbon': { name: 'Crimson Ribbon', subtitle: 'Crimson Noir × Side Ribbon' },
-  'ts-forest-frame': { name: 'Framed Forest', subtitle: 'Forest Moss × Double Frame' },
-  'ts-copper-mosaic': { name: 'Copper Mosaic', subtitle: 'Copper Forge × Geometric Mosaic' },
-  'ts-lime-dotmatrix': { name: 'Lime Dot Matrix', subtitle: 'Obsidian Lime × Dot Matrix' },
-  'ts-orchid-chamfer': { name: 'Orchid Chamfer', subtitle: 'Orchid Night × Chamfer Tech' },
-  'ts-petrol-obsidian': { name: 'Petrol Monolith', subtitle: 'Petrol Blue × Sleek Monolith' },
-  'ts-volcano-split': { name: 'Volcano Split', subtitle: 'Volcanic Ash × Asymmetric Split' },
-  'ts-sapphire-wire': { name: 'Sapphire Wireframe', subtitle: 'Sapphire Steel × Wireframe' },
-  'ts-lindigo-capsule': { name: 'Indigo Capsule', subtitle: 'Daylight Indigo × Capsule Flow' },
-  'ts-lemerald-ribbon': { name: 'Emerald Ribbon', subtitle: 'Crisp Emerald × Side Ribbon' },
-  'ts-lcoral-island': { name: 'Coral Islands', subtitle: 'Soft Coral × Floating Islands' },
-  'ts-larctic-horizon': { name: 'Arctic Clear Horizon', subtitle: 'Pure Arctic × Horizon Gradient' },
-  'ts-lolive-paper': { name: 'Olive Paper Sheet', subtitle: 'Natural Olive × Warm Paper' },
-  'ts-lplum-chamfer': { name: 'Plum Chamfer', subtitle: 'Soft Plum × Chamfer Tech' },
-  'ts-lgraphite-frame': { name: 'Graphite Gallery', subtitle: 'Office Graphite × Double Frame' },
-  'ts-lamber-split': { name: 'Amber Split Edge', subtitle: 'Warm Amber × Asymmetric Split' },
-  'ts-lcyan-dotmatrix': { name: 'Cyan Dot Matrix', subtitle: 'Crystal Cyan × Dot Matrix' },
-  'ts-lcream-mosaic': { name: 'Cream Mosaic', subtitle: 'Honey Cream × Geometric Mosaic' },
 };
 
 export function getPresetDisplayInfo(

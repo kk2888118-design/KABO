@@ -77,8 +77,8 @@ export const CloudSyncBar: React.FC<CloudSyncBarProps> = ({
                       : ''
                   }`
                 : isEn
-                ? 'Sign in with Google to sync users, roles, passwords, readings, handovers, maintenance, inventory, and unit photos across devices.'
-                : 'سجّل الدخول بحساب Google لمزامنة المستخدمين والأدوار وكلمات المرور والقراءات وتسليم الورديات والصيانة والمخزن وصور الوحدات عبر الأجهزة.'}
+                ? 'Sign in with Google for continuous cloud sync of users, roles, passwords, tables, archives, work orders, library, audit logs, thresholds, energy config, branding, settings, and unit photos.'
+                : 'سجّل الدخول بحساب Google للمزامنة السحابية المستمرة لكل البيانات: المستخدمين، الأدوار، كلمات المرور، الجداول، الأرشيف، أوامر العمل، المكتبة، سجل التدقيق، الحدود، الطاقة، الهوية، الإعدادات، وصور الوحدات.'}
             </p>
           </div>
         </div>

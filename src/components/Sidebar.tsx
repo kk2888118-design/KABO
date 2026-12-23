@@ -16,13 +16,11 @@ import {
   Wrench,
   Zap,
   Sparkles,
-  Database,
   FileSpreadsheet,
   Settings as SettingsIcon,
   ChevronLeft,
   ChevronRight,
   Home,
-  Lock,
   X,
   BookOpen,
   AlertTriangle,
@@ -259,50 +257,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <NavChevron className="w-3.5 h-3.5 opacity-60" />
           </button>
 
-          <button
-            onClick={() => onSelectView('users')}
-            data-keep-white={activeView === 'users' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'users'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'users' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-indigo-400" />
-              <span>{t.usersPermissions}</span>
-            </div>
-            {can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
-          </button>
-
-          <button
-            onClick={() => onSelectView('backup')}
-            data-keep-white={activeView === 'backup' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'backup'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'backup' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-purple-400" />
-              <span>{t.backupHourly}</span>
-            </div>
-            {can('system.backup') ? <NavChevron className="w-3.5 h-3.5 opacity-60" /> : <Lock className="w-3 h-3 opacity-60" />}
-          </button>
-
-          {(can('settings.view') || can('settings.manage')) && (
+          {(can('settings.view') || can('settings.manage') || can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') || can('system.backup')) && (
             <button
               onClick={() => onSelectView('settings')}
-              data-keep-white={activeView === 'settings' ? 'true' : undefined}
+              data-keep-white={activeView === 'settings' || activeView === 'users' || activeView === 'backup' ? 'true' : undefined}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                activeView === 'settings'
+                activeView === 'settings' || activeView === 'users' || activeView === 'backup'
                   ? 'text-white shadow-md'
                   : 'hover:bg-slate-800/80 text-slate-300'
               }`}
-              style={activeView === 'settings' ? { backgroundColor: accentColor, color: accentText } : {}}
+              style={activeView === 'settings' || activeView === 'users' || activeView === 'backup' ? { backgroundColor: accentColor, color: accentText } : {}}
             >
               <div className="flex items-center gap-2">
                 <SettingsIcon className="w-4 h-4 text-rose-400" />

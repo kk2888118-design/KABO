@@ -161,6 +161,7 @@ export interface CustomTable {
   paramColId?: string; // column holding element/parameter names when entryMode === 'rows'
   unitColId?: string; // optional column holding units when entryMode === 'rows'
   lockStructure?: boolean; // prevents operators from editing structure/parameter definitions
+  updatedAt?: string; // ISO timestamp for cloud sync conflict resolution
 }
 
 export interface ArchivedTableRecord {

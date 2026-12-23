@@ -26,11 +26,14 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import {
+  CloudSnapshotPayload,
   isFirebaseAdmin,
   isUserAuthorizedForSync,
   pullCloudWorkspace,
-  pullUsersAndRoles,
   pushAlert,
+  pushAppState,
+  pushArchivedTable,
+  pushCustomTable,
   pushDepartment,
   pushDepartmentImage,
   pushHandoverAccept,
@@ -41,6 +44,8 @@ import {
   pushPlantRole,
   pushPlantUser,
   pushReading,
+  removeArchivedTable,
+  removeCustomTable,
   removeInventoryItem,
   removeMaintenanceTask,
   removePlantRole,
@@ -322,7 +327,11 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_ai_enabled', String(aiEnabled));
+    try {
+      localStorage.setItem('ro_kabo_ai_enabled', String(aiEnabled));
+    } catch {
+      // ignore storage errors
+    }
   }, [aiEnabled]);
 
   // ---- Firebase Auth & Cloud Sync State ----
@@ -335,6 +344,9 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const autoPulledUidRef = useRef<string | null>(null);
+  const cloudHydratedRef = useRef(false);
+  const lastPushedStateRef = useRef<Record<string, string>>({});
+  const applyCloudSnapshotRef = useRef<((snap: CloudSnapshotPayload) => void) | null>(null);
   const usersRef = useRef<User[]>(users);
 
   useEffect(() => {
@@ -364,14 +376,18 @@ export default function App() {
   };
 
   const mergeUsersPreferNewest = (localUsers: User[], remoteUsers: User[]): User[] => {
+    const deletedIds = new Set(safeLoadArray<string>('ro_kabo_deleted_user_ids', []));
     const parseTs = (u: User) => {
       const t = u.passwordUpdatedAt ? Date.parse(u.passwordUpdatedAt) : NaN;
       return Number.isFinite(t) ? t : 0;
     };
     const hasHash = (u: User) => Boolean(u.passwordHash && u.passwordHash.length > 0);
     const map = new Map<string, User>();
-    localUsers.forEach((u) => map.set(u.id, u));
+    localUsers.forEach((u) => {
+      if (!deletedIds.has(u.id)) map.set(u.id, u);
+    });
     remoteUsers.forEach((remote) => {
+      if (deletedIds.has(remote.id)) return;
       const local = map.get(remote.id);
       if (!local) {
         map.set(remote.id, remote);
@@ -388,6 +404,94 @@ export default function App() {
     return Array.from(map.values());
   };
 
+  const customTablesRef = useRef<CustomTable[]>(customTables);
+  const archivedTablesRef = useRef<ArchivedTableRecord[]>(archivedTables);
+
+  useEffect(() => {
+    customTablesRef.current = customTables;
+  }, [customTables]);
+
+  useEffect(() => {
+    archivedTablesRef.current = archivedTables;
+  }, [archivedTables]);
+
+  const persistCustomTablesNow = (next: CustomTable[]): boolean => {
+    customTablesRef.current = next;
+    const saved = safeSaveStorage('ro_kabo_custom_tables', JSON.stringify(next));
+    if (!saved) {
+      setSyncError(
+        lang === 'en'
+          ? 'Browser storage is full; could not save tables locally. Connect Google Cloud Sync to keep your tables safe.'
+          : 'ذاكرة المتصفح ممتلئة ولم يتم حفظ الجداول محلياً. اربط حساب Google للمزامنة السحابية لحفظ الجداول.'
+      );
+    }
+    return saved;
+  };
+
+  const persistArchivedTablesNow = (next: ArchivedTableRecord[]): boolean => {
+    archivedTablesRef.current = next;
+    return safeSaveStorage('ro_kabo_archived_tables', JSON.stringify(next));
+  };
+
+  const mergeCustomTablesPreferNewest = (localList: CustomTable[], remoteList: CustomTable[]): CustomTable[] => {
+    const parseTs = (t: CustomTable) => {
+      const v = Date.parse(t.updatedAt || t.createdAt || '');
+      return Number.isFinite(v) ? v : 0;
+    };
+    const map = new Map<string, CustomTable>();
+    localList.forEach((t) => map.set(t.id, t));
+    remoteList.forEach((remote) => {
+      const local = map.get(remote.id);
+      if (!local) {
+        map.set(remote.id, remote);
+        return;
+      }
+      if (parseTs(remote) >= parseTs(local)) {
+        map.set(remote.id, remote);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => (parseTs(a) < parseTs(b) ? 1 : -1));
+  };
+
+  const mergeArchivedTablesPreferNewest = (
+    localList: ArchivedTableRecord[],
+    remoteList: ArchivedTableRecord[]
+  ): ArchivedTableRecord[] => {
+    const map = new Map<string, ArchivedTableRecord>();
+    localList.forEach((a) => map.set(a.id, a));
+    remoteList.forEach((remote) => {
+      const local = map.get(remote.id);
+      if (!local) {
+        map.set(remote.id, remote);
+        return;
+      }
+      if (remote.approved && !local.approved) {
+        map.set(remote.id, remote);
+      } else if (Date.parse(remote.approvedAt || remote.archivedAt || '') >= Date.parse(local.approvedAt || local.archivedAt || '')) {
+        map.set(remote.id, remote);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : -1));
+  };
+
+  const syncCustomTableToCloud = (tbl: CustomTable) => {
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
+      pushCustomTable(tbl).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud table sync failed');
+      });
+    }
+  };
+
+  const syncArchivedTableToCloud = (rec: ArchivedTableRecord) => {
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
+      pushArchivedTable(rec).catch((err) => {
+        setSyncError(err instanceof Error ? err.message : 'Cloud archive sync failed');
+      });
+    }
+  };
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
@@ -398,26 +502,20 @@ export default function App() {
         if (isUserAuthorizedForSync(user) && autoPulledUidRef.current !== user.uid) {
           autoPulledUidRef.current = user.uid;
           try {
-            const remote = await pullUsersAndRoles(user, admin);
-            if (remote.roles.length > 0) {
-              setRoles(remote.roles);
-            }
-            if (remote.users.length > 0) {
-              setUsers((prev) => {
-                const merged = mergeUsersPreferNewest(prev, remote.users);
-                persistUsersNow(merged);
-                setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
-                return merged;
-              });
-              setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
-            }
-          } catch {
-            // non-blocking initial sync
+            const snap = await pullCloudWorkspace(user, admin);
+            applyCloudSnapshotRef.current?.(snap);
+            cloudHydratedRef.current = true;
+            setLastSyncedAt(new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA', { hour: '2-digit', minute: '2-digit' }));
+          } catch (err) {
+            autoPulledUidRef.current = null;
+            setSyncError(err instanceof Error ? err.message : 'Initial cloud sync failed');
           }
         }
       } else {
         setFbAdmin(false);
         autoPulledUidRef.current = null;
+        cloudHydratedRef.current = false;
+        lastPushedStateRef.current = {};
       }
     });
     return () => unsub();
@@ -564,10 +662,20 @@ export default function App() {
     });
 
     if (newArchives.length > 0) {
-      setArchivedTables((prev) => [...newArchives, ...prev]);
+      const nextArchives = [...newArchives, ...archivedTablesRef.current];
+      persistArchivedTablesNow(nextArchives);
+      setArchivedTables(nextArchives);
+      newArchives.forEach((a) => syncArchivedTableToCloud(a));
     }
     if (changed) {
-      setCustomTables(updatedTables);
+      const stamped = updatedTables.map((t, idx) =>
+        t !== customTables[idx] ? { ...t, updatedAt: new Date().toISOString() } : t
+      );
+      persistCustomTablesNow(stamped);
+      setCustomTables(stamped);
+      stamped.forEach((t, idx) => {
+        if (t !== customTables[idx]) syncCustomTableToCloud(t);
+      });
     }
     return newArchives.length;
   };
@@ -583,12 +691,16 @@ export default function App() {
 
   // Language state (AR / EN) persisted globally
   const [lang, setLang] = useState<Lang>(() => {
-    const saved = localStorage.getItem('ro_kabo_lang');
-    return saved === 'en' ? 'en' : 'ar';
+    try {
+      const saved = localStorage.getItem('ro_kabo_lang');
+      return saved === 'en' ? 'en' : 'ar';
+    } catch {
+      return 'ar';
+    }
   });
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_lang', lang);
+    safeSaveStorage('ro_kabo_lang', lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
@@ -620,17 +732,26 @@ export default function App() {
 
   // Auth session (supports Remember Me via localStorage vs sessionStorage)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    const remembered = localStorage.getItem('ro_kabo_auth_session');
-    const sessionOnly = sessionStorage.getItem('ro_kabo_auth_session');
-    return Boolean(remembered || sessionOnly);
+    try {
+      const remembered = localStorage.getItem('ro_kabo_auth_session');
+      const sessionOnly = sessionStorage.getItem('ro_kabo_auth_session');
+      return Boolean(remembered || sessionOnly);
+    } catch {
+      return false;
+    }
   });
   const [showWelcome, setShowWelcome] = useState<boolean>(false);
 
   // Current logged in user (restored from session if Remember Me / active tab)
   const [currentUser, setCurrentUser] = useState<User>(() => {
-    const sessionId =
-      localStorage.getItem('ro_kabo_auth_session') ||
-      sessionStorage.getItem('ro_kabo_auth_session');
+    let sessionId: string | null = null;
+    try {
+      sessionId =
+        localStorage.getItem('ro_kabo_auth_session') ||
+        sessionStorage.getItem('ro_kabo_auth_session');
+    } catch {
+      sessionId = null;
+    }
     const allUsers = safeLoadArray<User>('ro_kabo_users', INITIAL_USERS);
     if (sessionId) {
       const found = allUsers.find(
@@ -649,17 +770,29 @@ export default function App() {
 
   // Settings: Mode (Dark/Light), Themes (10 each), and Styles (Persisted in localStorage)
   const [currentMode, setCurrentMode] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('ro_kabo_mode');
-    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    try {
+      const saved = localStorage.getItem('ro_kabo_mode');
+      return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    } catch {
+      return 'dark';
+    }
   });
   const [currentTheme, setCurrentTheme] = useState<string>(() => {
-    const saved = localStorage.getItem('ro_kabo_theme');
-    if (saved && THEMES.some((t) => t.id === saved)) return saved;
+    try {
+      const saved = localStorage.getItem('ro_kabo_theme');
+      if (saved && THEMES.some((t) => t.id === saved)) return saved;
+    } catch {
+      // ignore
+    }
     return 'sea';
   });
   const [currentStyle, setCurrentStyle] = useState<string>(() => {
-    const saved = localStorage.getItem('ro_kabo_style');
-    if (saved && STYLES.some((s) => s.id === saved)) return saved;
+    try {
+      const saved = localStorage.getItem('ro_kabo_style');
+      if (saved && STYLES.some((s) => s.id === saved)) return saved;
+    } catch {
+      // ignore
+    }
     return 'compact';
   });
 
@@ -668,18 +801,18 @@ export default function App() {
     (currentMode === 'light' ? LIGHT_THEMES[0] : DARK_THEMES[0]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_mode', activeTheme.mode);
+    safeSaveStorage('ro_kabo_mode', activeTheme.mode);
     if (currentMode !== activeTheme.mode) {
       setCurrentMode(activeTheme.mode);
     }
   }, [activeTheme.mode, currentMode]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_theme', activeTheme.id);
+    safeSaveStorage('ro_kabo_theme', activeTheme.id);
   }, [activeTheme.id]);
 
   useEffect(() => {
-    localStorage.setItem('ro_kabo_style', currentStyle);
+    safeSaveStorage('ro_kabo_style', currentStyle);
   }, [currentStyle]);
 
   // Apply chosen UI display style to the ENTIRE app immediately
@@ -807,6 +940,202 @@ export default function App() {
       // ignore
     }
   };
+
+  const sanitizeBrandingForCloud = (b: BrandingConfig): BrandingConfig => {
+    const out: BrandingConfig = { ...b };
+    if (out.appLogo && out.appLogo.length > 110000) delete out.appLogo;
+    if (out.loginLogo && out.loginLogo.length > 110000) delete out.loginLogo;
+    if (out.welcomeImage && out.welcomeImage.length > 110000) delete out.welcomeImage;
+    return out;
+  };
+
+  const applyCloudSnapshot = (snap: CloudSnapshotPayload) => {
+    if (snap.departments.length > 0) {
+      setDepartments((prev) =>
+        prev.map((d) => {
+          const remote = snap.departments.find((rd) => rd.id === d.id);
+          const mediaImg = snap.departmentMedia[d.id];
+          if (!remote && !mediaImg) return d;
+          return {
+            ...d,
+            ...(remote
+              ? {
+                  name: remote.name || d.name,
+                  code: remote.code || d.code,
+                  description: remote.description ?? d.description,
+                  unitCount: remote.unitCount || d.unitCount,
+                }
+              : {}),
+            image: mediaImg || d.image,
+          };
+        })
+      );
+    }
+    if (snap.readings.length > 0) setReadings(snap.readings);
+    if (snap.handovers.length > 0) setHandovers(snap.handovers);
+    if (snap.maintenance.length > 0) setMaintenanceTasks(snap.maintenance);
+    if (snap.inventory.length > 0) setInventoryItems(snap.inventory);
+    if (snap.alerts.length > 0) setAlerts(snap.alerts);
+    if (snap.roles.length > 0) setRoles(snap.roles);
+    if (snap.users.length > 0) {
+      setUsers((prev) => {
+        const merged = mergeUsersPreferNewest(prev, snap.users);
+        persistUsersNow(merged);
+        setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
+        return merged;
+      });
+    }
+    if (snap.customTables.length > 0) {
+      setCustomTables((prev) => {
+        const merged = mergeCustomTablesPreferNewest(prev, snap.customTables);
+        persistCustomTablesNow(merged);
+        return merged;
+      });
+    }
+    if (snap.archivedTables.length > 0) {
+      setArchivedTables((prev) => {
+        const merged = mergeArchivedTablesPreferNewest(prev, snap.archivedTables);
+        persistArchivedTablesNow(merged);
+        return merged;
+      });
+    }
+    if (snap.meta) {
+      handleSaveLauncherId(snap.meta.launcherId);
+      handleSaveLauncherLayout(snap.meta.launcherLayout as LauncherLayoutId);
+    }
+
+    const stateMap = snap.appState || {};
+    if (Array.isArray(stateMap.workOrders?.value)) {
+      const next = stateMap.workOrders.value as WorkOrder[];
+      lastPushedStateRef.current.workOrders = JSON.stringify(next);
+      setWorkOrders(next);
+    }
+    if (Array.isArray(stateMap.libraryItems?.value)) {
+      const next = stateMap.libraryItems.value as LibraryItem[];
+      lastPushedStateRef.current.libraryItems = JSON.stringify(next);
+      setLibraryItems(next);
+    }
+    if (Array.isArray(stateMap.auditLogs?.value)) {
+      const next = (stateMap.auditLogs.value as AuditLogEntry[]).slice(0, 150);
+      lastPushedStateRef.current.auditLogs = JSON.stringify(next);
+      setAuditLogs(next);
+    }
+    if (stateMap.thresholds?.value && typeof stateMap.thresholds.value === 'object' && !Array.isArray(stateMap.thresholds.value)) {
+      const next = stateMap.thresholds.value as DepartmentThresholds;
+      lastPushedStateRef.current.thresholds = JSON.stringify(next);
+      setThresholds(next);
+    }
+    if (stateMap.energyConfig?.value && typeof stateMap.energyConfig.value === 'object' && !Array.isArray(stateMap.energyConfig.value)) {
+      const next = { ...DEFAULT_ENERGY_CONFIG, ...(stateMap.energyConfig.value as Partial<EnergyCostConfig>) };
+      lastPushedStateRef.current.energyConfig = JSON.stringify(next);
+      setEnergyConfig(next);
+    }
+    if (stateMap.branding?.value && typeof stateMap.branding.value === 'object' && !Array.isArray(stateMap.branding.value)) {
+      const remoteBranding = stateMap.branding.value as Partial<BrandingConfig>;
+      setBranding((prev) => {
+        const merged: BrandingConfig = {
+          ...prev,
+          ...remoteBranding,
+          appLogo: remoteBranding.appLogo ?? prev.appLogo,
+          loginLogo: remoteBranding.loginLogo ?? prev.loginLogo,
+          welcomeImage: remoteBranding.welcomeImage ?? prev.welcomeImage,
+        };
+        lastPushedStateRef.current.branding = JSON.stringify(sanitizeBrandingForCloud(merged));
+        return merged;
+      });
+    }
+    if (stateMap.uiPrefs?.value && typeof stateMap.uiPrefs.value === 'object' && !Array.isArray(stateMap.uiPrefs.value)) {
+      const prefs = stateMap.uiPrefs.value as Partial<{
+        lang: Lang;
+        currentMode: ThemeMode;
+        currentTheme: string;
+        currentStyle: string;
+        aiEnabled: boolean;
+        launcherId: number;
+        launcherLayout: LauncherLayoutId;
+      }>;
+      if (prefs.lang === 'ar' || prefs.lang === 'en') setLang(prefs.lang);
+      if (prefs.currentMode === 'light' || prefs.currentMode === 'dark') setCurrentMode(prefs.currentMode);
+      if (typeof prefs.currentTheme === 'string' && THEMES.some((t) => t.id === prefs.currentTheme)) {
+        setCurrentTheme(prefs.currentTheme);
+      }
+      if (typeof prefs.currentStyle === 'string' && STYLES.some((s) => s.id === prefs.currentStyle)) {
+        setCurrentStyle(prefs.currentStyle);
+      }
+      if (typeof prefs.aiEnabled === 'boolean') setAiEnabled(prefs.aiEnabled);
+      if (typeof prefs.launcherId === 'number' && Number.isFinite(prefs.launcherId)) {
+        handleSaveLauncherId(prefs.launcherId);
+      }
+      if (typeof prefs.launcherLayout === 'string' && prefs.launcherLayout) {
+        handleSaveLauncherLayout(prefs.launcherLayout as LauncherLayoutId);
+      }
+      lastPushedStateRef.current.uiPrefs = JSON.stringify({
+        lang: prefs.lang === 'ar' || prefs.lang === 'en' ? prefs.lang : lang,
+        currentMode: prefs.currentMode === 'light' || prefs.currentMode === 'dark' ? prefs.currentMode : currentMode,
+        currentTheme: typeof prefs.currentTheme === 'string' && THEMES.some((t) => t.id === prefs.currentTheme) ? prefs.currentTheme : currentTheme,
+        currentStyle: typeof prefs.currentStyle === 'string' && STYLES.some((s) => s.id === prefs.currentStyle) ? prefs.currentStyle : currentStyle,
+        aiEnabled: typeof prefs.aiEnabled === 'boolean' ? prefs.aiEnabled : aiEnabled,
+        launcherId: typeof prefs.launcherId === 'number' && Number.isFinite(prefs.launcherId) ? Math.max(1, Math.min(50, Math.round(prefs.launcherId))) : launcherId,
+        launcherLayout: typeof prefs.launcherLayout === 'string' && prefs.launcherLayout ? prefs.launcherLayout : launcherLayout,
+      });
+    }
+  };
+  applyCloudSnapshotRef.current = applyCloudSnapshot;
+
+  const trimmedAuditLogs = auditLogs.slice(0, 150);
+  const sanitizedBranding = sanitizeBrandingForCloud(branding);
+  const uiPrefsPayload = {
+    lang,
+    currentMode,
+    currentTheme,
+    currentStyle,
+    aiEnabled,
+    launcherId,
+    launcherLayout,
+  };
+
+  const workOrdersJson = JSON.stringify(workOrders);
+  const libraryItemsJson = JSON.stringify(libraryItems);
+  const auditLogsJson = JSON.stringify(trimmedAuditLogs);
+  const thresholdsJson = JSON.stringify(thresholds);
+  const energyConfigJson = JSON.stringify(energyConfig);
+  const brandingJson = JSON.stringify(sanitizedBranding);
+  const uiPrefsJson = JSON.stringify(uiPrefsPayload);
+
+  useEffect(() => {
+    const activeFb = auth.currentUser || fbUser;
+    if (!activeFb || !isUserAuthorizedForSync(activeFb) || !cloudHydratedRef.current) return;
+
+    const entries: Array<[string, string, unknown]> = [
+      ['workOrders', workOrdersJson, workOrders],
+      ['libraryItems', libraryItemsJson, libraryItems],
+      ['auditLogs', auditLogsJson, trimmedAuditLogs],
+      ['thresholds', thresholdsJson, thresholds],
+      ['energyConfig', energyConfigJson, energyConfig],
+      ['branding', brandingJson, sanitizedBranding],
+      ['uiPrefs', uiPrefsJson, uiPrefsPayload],
+    ];
+
+    const dirty = entries.filter(([id, json]) => lastPushedStateRef.current[id] !== json);
+    if (dirty.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      const currentFb = auth.currentUser || fbUser;
+      if (!currentFb || !isUserAuthorizedForSync(currentFb) || !cloudHydratedRef.current) return;
+      dirty.forEach(([id, json, value]) => {
+        pushAppState(id, value)
+          .then(() => {
+            lastPushedStateRef.current[id] = json;
+          })
+          .catch((err) => {
+            setSyncError(err instanceof Error ? err.message : `Cloud sync failed (${id})`);
+          });
+      });
+    }, 1800);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workOrdersJson, libraryItemsJson, auditLogsJson, thresholdsJson, energyConfigJson, brandingJson, uiPrefsJson, fbUser]);
 
   // Sound settings & alerts modal
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -1736,6 +2065,9 @@ export default function App() {
       await signOut(auth);
       setFbUser(null);
       setFbAdmin(false);
+      autoPulledUidRef.current = null;
+      cloudHydratedRef.current = false;
+      lastPushedStateRef.current = {};
       setSyncMessage(lang === 'en' ? 'Disconnected from cloud sync.' : 'تم فصل المزامنة السحابية.');
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sign out error');
@@ -1749,50 +2081,13 @@ export default function App() {
     setSyncMessage(null);
     try {
       const snap = await pullCloudWorkspace(fbUser, fbAdmin);
-      if (snap.departments.length > 0) {
-        setDepartments((prev) =>
-          prev.map((d) => {
-            const remote = snap.departments.find((rd) => rd.id === d.id);
-            const mediaImg = snap.departmentMedia[d.id];
-            if (!remote && !mediaImg) return d;
-            return {
-              ...d,
-              ...(remote
-                ? {
-                    name: remote.name || d.name,
-                    code: remote.code || d.code,
-                    description: remote.description ?? d.description,
-                    unitCount: remote.unitCount || d.unitCount,
-                  }
-                : {}),
-              image: mediaImg || d.image,
-            };
-          })
-        );
-      }
-      if (snap.readings.length > 0) setReadings(snap.readings);
-      if (snap.handovers.length > 0) setHandovers(snap.handovers);
-      if (snap.maintenance.length > 0) setMaintenanceTasks(snap.maintenance);
-      if (snap.inventory.length > 0) setInventoryItems(snap.inventory);
-      if (snap.alerts.length > 0) setAlerts(snap.alerts);
-      if (snap.roles.length > 0) setRoles(snap.roles);
-      if (snap.users.length > 0) {
-        setUsers((prev) => {
-          const merged = mergeUsersPreferNewest(prev, snap.users);
-          persistUsersNow(merged);
-          setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
-          return merged;
-        });
-      }
-      if (snap.meta) {
-        handleSaveLauncherId(snap.meta.launcherId);
-        handleSaveLauncherLayout(snap.meta.launcherLayout as LauncherLayoutId);
-      }
+      applyCloudSnapshot(snap);
+      cloudHydratedRef.current = true;
       setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
       setSyncMessage(
         lang === 'en'
-          ? 'Synced latest users, roles, passwords, and plant data from cloud.'
-          : 'تم سحب أحدث المستخدمين والأدوار وكلمات المرور والبيانات من السحابة بنجاح.'
+          ? 'Synced latest app data, tables, settings, users, roles, and passwords from cloud.'
+          : 'تم سحب أحدث بيانات التطبيق والجداول والأرشيف والإعدادات والمستخدمين والأدوار وكلمات المرور من السحابة بنجاح.'
       );
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync failed');
@@ -1814,38 +2109,71 @@ export default function App() {
       persistUsersNow(sanitizedUsers);
       setUsers(sanitizedUsers);
 
+      const appStateEntries: Array<[string, unknown]> = [
+        ['workOrders', workOrders],
+        ['libraryItems', libraryItems],
+        ['auditLogs', auditLogs.slice(0, 150)],
+        ['thresholds', thresholds],
+        ['energyConfig', energyConfig],
+        ['branding', sanitizeBrandingForCloud(branding)],
+        [
+          'uiPrefs',
+          {
+            lang,
+            currentMode,
+            currentTheme,
+            currentStyle,
+            aiEnabled,
+            launcherId,
+            launcherLayout,
+          },
+        ],
+      ];
+
       const tasks: Promise<unknown>[] = [
         ...sanitizedUsers.map((u) => pushPlantUser(u)),
         ...roles.map((r) => pushPlantRole(r)),
+        ...customTablesRef.current.map((t) => pushCustomTable(t)),
+        ...archivedTablesRef.current.slice(0, 60).map((a) => pushArchivedTable(a)),
         ...departments.map((d) => pushDepartment(d)),
         ...departments.filter((d) => Boolean(d.image)).map((d) => pushDepartmentImage(d.id, d.image)),
         ...readings.slice(0, 40).map((r) => pushReading(r)),
         ...handovers.slice(0, 30).map((h) => (h.status === 'pending' ? pushHandoverCreate(h) : Promise.resolve())),
         ...maintenanceTasks.map((t) => pushMaintenanceTask(t)),
         ...inventoryItems.map((i) => pushInventoryItem(i)),
+        ...alerts.slice(0, 40).map((a) => pushAlert(a)),
+        ...appStateEntries.map(([key, val]) => {
+          const serialized = JSON.stringify(val ?? null);
+          return pushAppState(key, val).then(() => {
+            lastPushedStateRef.current[key] = serialized;
+          });
+        }),
         pushPlantMeta(launcherId, launcherLayout),
       ];
 
       const results = await Promise.allSettled(tasks);
       const successes = results.filter((r) => r.status === 'fulfilled').length;
-      const failures = results.filter((r) => r.status === 'rejected');
+      const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 
+      cloudHydratedRef.current = true;
       setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
 
       if (failures.length === 0) {
         setSyncMessage(
           lang === 'en'
             ? `Successfully uploaded ${successes} items and media to cloud.`
-            : `تم رفع جميع البيانات والصور (${successes} عنصراً) إلى السحابة بنجاح.`
+            : `تم رفع جميع البيانات والإعدادات والصور (${successes} عنصراً) إلى السحابة بنجاح.`
         );
       } else if (successes > 0) {
+        const firstReason = failures[0].reason instanceof Error ? failures[0].reason.message : String(failures[0].reason || '');
         setSyncMessage(
           lang === 'en'
             ? `Uploaded ${successes} items to cloud (${failures.length} items skipped).`
             : `تم رفع ${successes} عنصراً بنجاح، وتخطي ${failures.length} عناصر.`
         );
+        if (firstReason) setSyncError(firstReason.slice(0, 260));
       } else {
-        const firstErr = (failures[0] as PromiseRejectedResult).reason;
+        const firstErr = failures[0].reason;
         throw firstErr instanceof Error ? firstErr : new Error('Upload failed');
       }
     } catch (err) {
@@ -2090,12 +2418,16 @@ export default function App() {
     syncActiveDeptForUser(user);
     setIsAuthenticated(true);
     setActiveView('dashboard');
-    if (rememberMe) {
-      localStorage.setItem('ro_kabo_auth_session', user.id);
-      sessionStorage.removeItem('ro_kabo_auth_session');
-    } else {
-      sessionStorage.setItem('ro_kabo_auth_session', user.id);
-      localStorage.removeItem('ro_kabo_auth_session');
+    try {
+      if (rememberMe) {
+        localStorage.setItem('ro_kabo_auth_session', user.id);
+        sessionStorage.removeItem('ro_kabo_auth_session');
+      } else {
+        sessionStorage.setItem('ro_kabo_auth_session', user.id);
+        localStorage.removeItem('ro_kabo_auth_session');
+      }
+    } catch {
+      // ignore storage errors
     }
     setAuditLogs((prev) =>
       [
@@ -2118,8 +2450,12 @@ export default function App() {
 
   const handleLogout = () => {
     logAudit('تسجيل خروج', 'users', `تم تسجيل خروج "${activeUser.name}"`);
-    localStorage.removeItem('ro_kabo_auth_session');
-    sessionStorage.removeItem('ro_kabo_auth_session');
+    try {
+      localStorage.removeItem('ro_kabo_auth_session');
+      sessionStorage.removeItem('ro_kabo_auth_session');
+    } catch {
+      // ignore storage errors
+    }
     setShowWelcome(false);
     setIsAuthenticated(false);
   };
@@ -2284,12 +2620,24 @@ export default function App() {
                 departments={departments}
                 customTables={customTables}
                 onSaveCustomTable={(tbl) => {
-                  setCustomTables((prev) => [tbl, ...prev.filter((t) => t.id !== tbl.id)]);
-                  logAudit('حفظ/إنزال جدول', 'inventory', `تم حفظ أو تحديث الجدول "${tbl.title}" (${tbl.targetDepartmentId})`);
+                  const stamped: CustomTable = { ...tbl, updatedAt: new Date().toISOString() };
+                  const next = [stamped, ...customTablesRef.current.filter((t) => t.id !== stamped.id)];
+                  persistCustomTablesNow(next);
+                  setCustomTables(next);
+                  syncCustomTableToCloud(stamped);
+                  logAudit('حفظ/إنزال جدول', 'inventory', `تم حفظ أو تحديث الجدول "${stamped.title}" (${stamped.targetDepartmentId})`);
                 }}
                 onDeleteCustomTable={(id) => {
-                  const target = customTables.find((t) => t.id === id);
-                  setCustomTables((prev) => prev.filter((t) => t.id !== id));
+                  const target = customTablesRef.current.find((t) => t.id === id);
+                  const next = customTablesRef.current.filter((t) => t.id !== id);
+                  persistCustomTablesNow(next);
+                  setCustomTables(next);
+                  const activeFb = auth.currentUser || fbUser;
+                  if (activeFb && isUserAuthorizedForSync(activeFb)) {
+                    removeCustomTable(id).catch((err) => {
+                      setSyncError(err instanceof Error ? err.message : 'Cloud table delete failed');
+                    });
+                  }
                   if (target) {
                     logAudit('حذف جدول', 'inventory', `تم حذف الجدول "${target.title}"`);
                   }
@@ -2321,15 +2669,17 @@ export default function App() {
                 onAddReading={handleAddReading}
                 soundEnabled={soundEnabled}
                 customTables={visibleCustomTables}
-                onUpdateCustomTable={(tbl) =>
-                  setCustomTables((prev) =>
-                    prev.map((t) =>
-                      t.id === tbl.id
-                        ? { ...tbl, operationalDay: tbl.operationalDay || getOperationalDayKey() }
-                        : t
-                    )
-                  )
-                }
+                onUpdateCustomTable={(tbl) => {
+                  const stamped: CustomTable = {
+                    ...tbl,
+                    operationalDay: tbl.operationalDay || getOperationalDayKey(),
+                    updatedAt: new Date().toISOString(),
+                  };
+                  const next = customTablesRef.current.map((t) => (t.id === stamped.id ? stamped : t));
+                  persistCustomTablesNow(next);
+                  setCustomTables(next);
+                  syncCustomTableToCloud(stamped);
+                }}
                 onAddTableForDepartment={(deptId) => {
                   setDesignTargetDeptId(deptId);
                   navigateTo('department', 'design');
@@ -2447,24 +2797,34 @@ export default function App() {
                 readings={visibleReadings}
                 archivedTables={visibleArchivedTables}
                 onDeleteArchivedTable={(id) => {
-                  const target = archivedTables.find((a) => a.id === id);
-                  setArchivedTables((prev) => prev.filter((a) => a.id !== id));
+                  const target = archivedTablesRef.current.find((a) => a.id === id);
+                  const next = archivedTablesRef.current.filter((a) => a.id !== id);
+                  persistArchivedTablesNow(next);
+                  setArchivedTables(next);
+                  const activeFb = auth.currentUser || fbUser;
+                  if (activeFb && isUserAuthorizedForSync(activeFb)) {
+                    removeArchivedTable(id).catch((err) => {
+                      setSyncError(err instanceof Error ? err.message : 'Cloud archive delete failed');
+                    });
+                  }
                   if (target) {
                     logAudit('حذف سجل مؤرشف', 'data', `تم حذف "${target.title}" ليوم ${target.operationalDay}`);
                   }
                 }}
                 onApproveArchivedTable={(id) => {
-                  const target = archivedTables.find((a) => a.id === id);
-                  setArchivedTables((prev) =>
-                    prev.map((a) =>
-                      a.id === id
-                        ? { ...a, approved: true, approvedBy: activeUser.name, approvedAt: new Date().toISOString() }
-                        : a
-                    )
-                  );
-                  if (target) {
-                    logAudit('اعتماد وردية/تقرير', 'data', `تم اعتماد "${target.title}" ليوم ${target.operationalDay}`);
-                  }
+                  const target = archivedTablesRef.current.find((a) => a.id === id);
+                  if (!target) return;
+                  const updated: ArchivedTableRecord = {
+                    ...target,
+                    approved: true,
+                    approvedBy: activeUser.name,
+                    approvedAt: new Date().toISOString(),
+                  };
+                  const next = archivedTablesRef.current.map((a) => (a.id === id ? updated : a));
+                  persistArchivedTablesNow(next);
+                  setArchivedTables(next);
+                  syncArchivedTableToCloud(updated);
+                  logAudit('اعتماد وردية/تقرير', 'data', `تم اعتماد "${target.title}" ليوم ${target.operationalDay}`);
                 }}
                 onArchiveTodayNow={() => {
                   const cnt = runDailyArchiveCheck(true);
@@ -2585,7 +2945,12 @@ export default function App() {
                       !existingEmails.has((d.email || '').toLowerCase())
                   );
                   if (missing.length > 0) {
-                    setUsers((prev) => [...prev, ...missing]);
+                    const next = [...usersRef.current, ...missing];
+                    persistUsersNow(next);
+                    setUsers(next);
+                    missing.forEach((u) => {
+                      void syncUserToCloudIfReady(u);
+                    });
                     try {
                       localStorage.removeItem('ro_kabo_deleted_user_ids');
                     } catch {

@@ -208,6 +208,57 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidPlantCustomTable(data) {
+      return data.keys().hasAll(['id', 'title', 'targetDepartmentId', 'columnsJson', 'rowsJson', 'createdBy', 'createdAt', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'targetDepartmentId', 'columnsJson', 'rowsJson', 'createdBy', 'createdAt', 'operationalDay', 'entryMode', 'paramColId', 'unitColId', 'lockStructure', 'clientUpdatedAt', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.targetDepartmentId is string && data.targetDepartmentId.size() >= 1 && data.targetDepartmentId.size() <= 64 &&
+        data.columnsJson is string && data.columnsJson.size() <= 50000 &&
+        data.rowsJson is string && data.rowsJson.size() <= 500000 &&
+        data.createdBy is string && data.createdBy.size() <= 140 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('operationalDay' in data) || (data.operationalDay is string && data.operationalDay.size() <= 32)) &&
+        (!('entryMode' in data) || data.entryMode in ['columns', 'rows']) &&
+        (!('paramColId' in data) || (data.paramColId is string && data.paramColId.size() <= 128)) &&
+        (!('unitColId' in data) || (data.unitColId is string && data.unitColId.size() <= 128)) &&
+        (!('lockStructure' in data) || data.lockStructure is bool) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPlantArchivedTable(data) {
+      return data.keys().hasAll(['id', 'tableId', 'title', 'departmentId', 'departmentName', 'operationalDay', 'archivedAt', 'columnsJson', 'rowsJson', 'createdBy', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tableId', 'title', 'departmentId', 'departmentName', 'operationalDay', 'archivedAt', 'columnsJson', 'rowsJson', 'createdBy', 'approved', 'approvedBy', 'approvedAt', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.tableId is string && data.tableId.size() >= 1 && data.tableId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+        data.departmentName is string && data.departmentName.size() <= 160 &&
+        data.operationalDay is string && data.operationalDay.size() <= 32 &&
+        data.archivedAt is string && data.archivedAt.size() <= 64 &&
+        data.columnsJson is string && data.columnsJson.size() <= 50000 &&
+        data.rowsJson is string && data.rowsJson.size() <= 500000 &&
+        data.createdBy is string && data.createdBy.size() <= 140 &&
+        (!('approved' in data) || data.approved is bool) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 140)) &&
+        (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 64)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPlantAppState(data) {
+      return data.keys().hasAll(['id', 'payloadJson', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'payloadJson', 'clientUpdatedAt', 'ownerId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id.size() <= 64 &&
+        data.payloadJson is string && data.payloadJson.size() <= 400000 &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        isValidId(data.ownerId) &&
+        data.updatedAt == request.time;
+    }
+
     // ---- Collection Rules ----
     match /admins/{userId} {
       allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdmin());
@@ -339,6 +390,42 @@ service cloud.firestore {
         (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'permissions', 'isSystem', 'color', 'updatedAt'])));
       allow delete: if isValidId(roleId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantCustomTables/{tableId} {
+      allow get: if isValidId(tableId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(tableId) && isVerified() && isValidPlantCustomTable(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == tableId;
+      allow update: if isValidId(tableId) && isVerified() && isValidPlantCustomTable(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetDepartmentId', 'columnsJson', 'rowsJson', 'operationalDay', 'entryMode', 'paramColId', 'unitColId', 'lockStructure', 'clientUpdatedAt', 'updatedAt'])));
+      allow delete: if isValidId(tableId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantArchivedTables/{archiveId} {
+      allow get: if isValidId(archiveId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(archiveId) && isVerified() && isValidPlantArchivedTable(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == archiveId;
+      allow update: if isValidId(archiveId) && isVerified() && isValidPlantArchivedTable(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'departmentId', 'departmentName', 'operationalDay', 'columnsJson', 'rowsJson', 'approved', 'approvedBy', 'approvedAt', 'updatedAt'])));
+      allow delete: if isValidId(archiveId) && (isOwnerResource() || isAdmin());
+    }
+
+    match /plantAppState/{stateId} {
+      allow get: if isValidId(stateId) && (isOwnerResource() || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(stateId) && isVerified() && isValidPlantAppState(incoming()) &&
+        incoming().ownerId == request.auth.uid && incoming().id == stateId;
+      allow update: if isValidId(stateId) && isVerified() && isValidPlantAppState(incoming()) &&
+        incoming().id == existing().id &&
+        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'clientUpdatedAt', 'updatedAt'])));
+      allow delete: if isValidId(stateId) && isAdmin();
     }
   }
 }

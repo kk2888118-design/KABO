@@ -171,148 +171,7 @@ export const DARK_THEMES: ThemeOption[] = [
     accent: '#14b8a6',
     accentText: '#ffffff',
   },
-  {
-    id: 'midnight-indigo',
-    name: 'نيلي منتصف الليل',
-    mode: 'dark',
-    bg: '#0b0e1f',
-    card: '#141933',
-    cardAlt: '#0f1328',
-    border: '#28325f',
-    text: '#eef2ff',
-    muted: '#9aa6d1',
-    inputBg: '#0d1124',
-    accent: '#6366f1',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'arctic-ice',
-    name: 'جليدي قطبي داكن',
-    mode: 'dark',
-    bg: '#0a151c',
-    card: '#12232e',
-    cardAlt: '#0e1c25',
-    border: '#223e50',
-    text: '#f0f9ff',
-    muted: '#8fb4c9',
-    inputBg: '#0b1820',
-    accent: '#38bdf8',
-    accentText: '#082032',
-  },
-  {
-    id: 'crimson-noir',
-    name: 'قرمزي داكن فخم',
-    mode: 'dark',
-    bg: '#160a0d',
-    card: '#241116',
-    cardAlt: '#1c0d11',
-    border: '#47212b',
-    text: '#fff1f2',
-    muted: '#c99ba6',
-    inputBg: '#190b0f',
-    accent: '#f43f5e',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'forest-moss',
-    name: 'غابة عميقة هادئة',
-    mode: 'dark',
-    bg: '#0a140f',
-    card: '#13221a',
-    cardAlt: '#0f1b15',
-    border: '#234031',
-    text: '#f0fdf4',
-    muted: '#8db59d',
-    inputBg: '#0c1711',
-    accent: '#22c55e',
-    accentText: '#052e16',
-  },
-  {
-    id: 'copper-forge',
-    name: 'نحاسي صناعي دافئ',
-    mode: 'dark',
-    bg: '#160e0a',
-    card: '#241811',
-    cardAlt: '#1c120d',
-    border: '#472e21',
-    text: '#fff7ed',
-    muted: '#c7a28c',
-    inputBg: '#18100b',
-    accent: '#e07a38',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'obsidian-lime',
-    name: 'أوبسيديان ليموني',
-    mode: 'dark',
-    bg: '#0c1109',
-    card: '#161f11',
-    cardAlt: '#11180d',
-    border: '#2c3d21',
-    text: '#f7fee7',
-    muted: '#9db58d',
-    inputBg: '#0e140b',
-    accent: '#84cc16',
-    accentText: '#1a2e05',
-  },
-  {
-    id: 'orchid-night',
-    name: 'أوركيد ليلي أنيق',
-    mode: 'dark',
-    bg: '#140b18',
-    card: '#211328',
-    cardAlt: '#1a0f20',
-    border: '#42264f',
-    text: '#fdf4ff',
-    muted: '#bd9dc9',
-    inputBg: '#170d1c',
-    accent: '#d946ef',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'petrol-blue',
-    name: 'بترولي عميق',
-    mode: 'dark',
-    bg: '#08131a',
-    card: '#10212c',
-    cardAlt: '#0c1a23',
-    border: '#1f3e52',
-    text: '#f0f9ff',
-    muted: '#88adc4',
-    inputBg: '#0a161e',
-    accent: '#0ea5e9',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'volcano-ash',
-    name: 'رماد بركاني دافئ',
-    mode: 'dark',
-    bg: '#141110',
-    card: '#221d1b',
-    cardAlt: '#1b1715',
-    border: '#423733',
-    text: '#fef2f2',
-    muted: '#b5a39e',
-    inputBg: '#171412',
-    accent: '#ef4444',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'sapphire-steel',
-    name: 'ياقوتي فولاذي',
-    mode: 'dark',
-    bg: '#0c1220',
-    card: '#151f36',
-    cardAlt: '#10182b',
-    border: '#283b63',
-    text: '#eff6ff',
-    muted: '#94aac9',
-    inputBg: '#0e1526',
-    accent: '#60a5fa',
-    accentText: '#0f172a',
-  },
 ];
-
 export const LIGHT_THEMES: ThemeOption[] = [
   {
     id: 'light-sea',
@@ -452,146 +311,6 @@ export const LIGHT_THEMES: ThemeOption[] = [
     muted: '#6d6751',
     inputBg: '#faf8f2',
     accent: '#ca8a04',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-indigo',
-    name: 'نيلي نهاري أنيق',
-    mode: 'light',
-    bg: '#f0f2ff',
-    card: '#ffffff',
-    cardAlt: '#f6f7ff',
-    border: '#d3d9f7',
-    text: '#1b204d',
-    muted: '#576091',
-    inputBg: '#f4f5fe',
-    accent: '#4f46e5',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-emerald',
-    name: 'زمردي صافي مشرق',
-    mode: 'light',
-    bg: '#edfbf5',
-    card: '#ffffff',
-    cardAlt: '#f4fdf9',
-    border: '#c2ead8',
-    text: '#093124',
-    muted: '#406e5e',
-    inputBg: '#f1fcf7',
-    accent: '#047857',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-coral',
-    name: 'مرجاني ناعم مشرق',
-    mode: 'light',
-    bg: '#fff3f0',
-    card: '#ffffff',
-    cardAlt: '#fff8f6',
-    border: '#f5d2ca',
-    text: '#421614',
-    muted: '#82524f',
-    inputBg: '#fef5f2',
-    accent: '#e11d48',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-arctic',
-    name: 'جليدي ناصع هادئ',
-    mode: 'light',
-    bg: '#f2f9fd',
-    card: '#ffffff',
-    cardAlt: '#f7fcfe',
-    border: '#cae4f2',
-    text: '#0d2c40',
-    muted: '#476b82',
-    inputBg: '#f4fafe',
-    accent: '#0369a1',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-olive',
-    name: 'زيتوني طبيعي مريح',
-    mode: 'light',
-    bg: '#f4f6ed',
-    card: '#ffffff',
-    cardAlt: '#f9faf5',
-    border: '#d6dec2',
-    text: '#263014',
-    muted: '#5e6b46',
-    inputBg: '#f6f8f1',
-    accent: '#4d7c0f',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-plum',
-    name: 'برقوقي فاتح راقي',
-    mode: 'light',
-    bg: '#f8f1fa',
-    card: '#ffffff',
-    cardAlt: '#fbf7fc',
-    border: '#e5d0ec',
-    text: '#361442',
-    muted: '#724d80',
-    inputBg: '#faf4fc',
-    accent: '#9333ea',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-graphite',
-    name: 'جرافيت مكتبي احترافي',
-    mode: 'light',
-    bg: '#eef0f3',
-    card: '#ffffff',
-    cardAlt: '#f6f7f9',
-    border: '#cfd5de',
-    text: '#111827',
-    muted: '#4b5563',
-    inputBg: '#f5f6f8',
-    accent: '#1e293b',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-amber',
-    name: 'عنبري نهاري مشرق',
-    mode: 'light',
-    bg: '#fdf7ea',
-    card: '#ffffff',
-    cardAlt: '#fefbf4',
-    border: '#eddcb8',
-    text: '#3d2809',
-    muted: '#7d6238',
-    inputBg: '#fcf7ec',
-    accent: '#d97706',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-cyan',
-    name: 'سماوي كريستالي نقي',
-    mode: 'light',
-    bg: '#ebfafd',
-    card: '#ffffff',
-    cardAlt: '#f3fcfe',
-    border: '#bde8f2',
-    text: '#0c303b',
-    muted: '#446d7a',
-    inputBg: '#f0fbfd',
-    accent: '#0891b2',
-    accentText: '#ffffff',
-  },
-  {
-    id: 'light-cream',
-    name: 'كريمي عسل كلاسيكي',
-    mode: 'light',
-    bg: '#f9f6f0',
-    card: '#ffffff',
-    cardAlt: '#fcfaf6',
-    border: '#e6dcc9',
-    text: '#362717',
-    muted: '#78634d',
-    inputBg: '#faf7f1',
-    accent: '#9a6b32',
     accentText: '#ffffff',
   },
 ];
@@ -937,30 +656,6 @@ export const THEME_STYLES: ThemeStylePreset[] = [
   { id: 'ts-slate-contrast', name: 'رمادي عالي التباين', subtitle: 'رمادي كلاسيكي × تباين عالي واضح', mode: 'light', themeId: 'light-slate', styleId: 'contrast' },
   { id: 'ts-aqua-grid', name: 'أكوا شبكي دقيق', subtitle: 'أكوا فيروزي × شبكي عالي الكثافة', mode: 'light', themeId: 'light-teal', styleId: 'grid' },
   { id: 'ts-ivory-exec', name: 'عاجي تنفيذي راقي', subtitle: 'عاجي ذهبي × تنفيذي فاخر', mode: 'light', themeId: 'light-ivory', styleId: 'executive' },
-
-  // +10 New Dark App Theme Styles
-  { id: 'ts-indigo-island', name: 'جزر منتصف الليل', subtitle: 'نيلي ليلي × جزر عائمة', mode: 'dark', themeId: 'midnight-indigo', styleId: 'island' },
-  { id: 'ts-arctic-horizon', name: 'أفق القطب الجليدي', subtitle: 'جليدي قطبي × خط الأفق', mode: 'dark', themeId: 'arctic-ice', styleId: 'horizon' },
-  { id: 'ts-crimson-ribbon', name: 'قرمزي بشريط بارز', subtitle: 'قرمزي فخم × شريط جانبي', mode: 'dark', themeId: 'crimson-noir', styleId: 'ribbon' },
-  { id: 'ts-forest-frame', name: 'غابة بإطار مزدوج', subtitle: 'غابة عميقة × إطار مزدوج', mode: 'dark', themeId: 'forest-moss', styleId: 'frame' },
-  { id: 'ts-copper-mosaic', name: 'فسيفساء نحاسية', subtitle: 'نحاسي دافئ × فسيفساء هندسية', mode: 'dark', themeId: 'copper-forge', styleId: 'mosaic' },
-  { id: 'ts-lime-dotmatrix', name: 'مصفوفة ليمون رقمية', subtitle: 'أوبسيديان ليموني × مصفوفة نقاط', mode: 'dark', themeId: 'obsidian-lime', styleId: 'dotmatrix' },
-  { id: 'ts-orchid-chamfer', name: 'أوركيد هندسي مشطوف', subtitle: 'أوركيد ليلي × حواف مشطوفة', mode: 'dark', themeId: 'orchid-night', styleId: 'chamfer' },
-  { id: 'ts-petrol-obsidian', name: 'لوح بترولي مصقول', subtitle: 'بترولي عميق × لوحي مصقول', mode: 'dark', themeId: 'petrol-blue', styleId: 'obsidian' },
-  { id: 'ts-volcano-split', name: 'بركان ثنائي الزوايا', subtitle: 'رماد بركاني × ثنائي الزوايا', mode: 'dark', themeId: 'volcano-ash', styleId: 'split' },
-  { id: 'ts-sapphire-wire', name: 'هيكل ياقوتي شفاف', subtitle: 'ياقوتي فولاذي × هيكلي خطي', mode: 'dark', themeId: 'sapphire-steel', styleId: 'wireframe' },
-
-  // +10 New Light App Theme Styles
-  { id: 'ts-lindigo-capsule', name: 'نيلي كبسولي انسيابي', subtitle: 'نيلي نهاري × كبسولي انسيابي', mode: 'light', themeId: 'light-indigo', styleId: 'capsule' },
-  { id: 'ts-lemerald-ribbon', name: 'زمردي بشريط واضح', subtitle: 'زمردي مشرق × شريط جانبي', mode: 'light', themeId: 'light-emerald', styleId: 'ribbon' },
-  { id: 'ts-lcoral-island', name: 'جزر مرجانية ناعمة', subtitle: 'مرجاني مشرق × جزر عائمة', mode: 'light', themeId: 'light-coral', styleId: 'island' },
-  { id: 'ts-larctic-horizon', name: 'جليد الأفق الصافي', subtitle: 'جليدي ناصع × خط الأفق', mode: 'light', themeId: 'light-arctic', styleId: 'horizon' },
-  { id: 'ts-lolive-paper', name: 'أوراق زيتونية هادئة', subtitle: 'زيتوني طبيعي × ورقي كلاسيكي', mode: 'light', themeId: 'light-olive', styleId: 'paper' },
-  { id: 'ts-lplum-chamfer', name: 'برقوقي مشطوف أنيق', subtitle: 'برقوقي فاتح × حواف مشطوفة', mode: 'light', themeId: 'light-plum', styleId: 'chamfer' },
-  { id: 'ts-lgraphite-frame', name: 'جرافيت مؤطّر رسمي', subtitle: 'جرافيت مكتبي × إطار مزدوج', mode: 'light', themeId: 'light-graphite', styleId: 'frame' },
-  { id: 'ts-lamber-split', name: 'عنبر ثنائي الحافة', subtitle: 'عنبري مشرق × ثنائي الزوايا', mode: 'light', themeId: 'light-amber', styleId: 'split' },
-  { id: 'ts-lcyan-dotmatrix', name: 'سماوي مصفوفة نقاط', subtitle: 'سماوي نقي × مصفوفة نقاط', mode: 'light', themeId: 'light-cyan', styleId: 'dotmatrix' },
-  { id: 'ts-lcream-mosaic', name: 'كريمي فسيفساء فاخرة', subtitle: 'كريمي عسل × فسيفساء هندسية', mode: 'light', themeId: 'light-cream', styleId: 'mosaic' },
 ];
 
 interface SettingsViewProps {
@@ -988,12 +683,12 @@ interface SettingsViewProps {
   roles?: RoleDefinition[];
   auditLogs?: AuditLogEntry[];
   currentUser?: User;
-  onAddUser?: (user: User) => void;
-  onUpdateUser?: (user: User) => void;
+  onAddUser?: (user: User) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
+  onUpdateUser?: (user: User) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
   onToggleUserStatus?: (userId: string) => void;
   onDeleteUser?: (userId: string) => void;
   onAssignRole?: (userId: string, roleId: string) => void;
-  onResetPassword?: (userId: string, newPassword?: string) => void;
+  onResetPassword?: (userId: string, newPassword?: string) => void | Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }>;
   onSaveRole?: (role: RoleDefinition) => void;
   onDeleteRole?: (roleId: string) => void;
   onSwitchUser?: (user: User) => void;
@@ -1003,7 +698,7 @@ interface SettingsViewProps {
   onMergeDepartments?: (sourceIds: string[], targetId: string, newName?: string, newDesc?: string) => void;
   onRestoreDefaultDepartments?: () => void;
   readings?: MeterReading[];
-  initialTab?: 'appearance' | 'launcher' | 'users' | 'backup';
+  initialTab?: 'appearance' | 'themes' | 'launcher' | 'users' | 'backup';
   aiEnabled?: boolean;
   onToggleAi?: (next: boolean) => void;
 }
@@ -1054,7 +749,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const isEn = lang === 'en';
   const canEdit = isFounder || canManageSettings;
-  const [settingsTab, setSettingsTab] = useState<'appearance' | 'launcher' | 'users' | 'backup'>(initialTab);
+  const [settingsTab, setSettingsTab] = useState<'appearance' | 'themes' | 'launcher' | 'users' | 'backup'>(initialTab);
   useEffect(() => {
     setSettingsTab(initialTab);
   }, [initialTab]);
@@ -1175,7 +870,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-5 text-xs sm:text-sm">
-      {cloudSyncSlot}
       {!canEdit && (
         <div
           className="flex items-center gap-2.5 p-3.5 rounded-2xl border text-xs font-semibold"
@@ -1194,7 +888,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* Unified Master Control & Settings Hub Tabs */}
+      {/* Organized Master Settings Hub Tabs */}
       <div
         className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border shadow-md"
         style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
@@ -1210,8 +904,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           }
           data-keep-white={settingsTab === 'appearance' ? 'true' : undefined}
         >
+          <Settings className="w-4 h-4" />
+          <span>{isEn ? 'General & Welcome' : 'الإعدادات والترحيب'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSettingsTab('themes')}
+          className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition"
+          style={
+            settingsTab === 'themes'
+              ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+              : { color: activeTheme.muted }
+          }
+          data-keep-white={settingsTab === 'themes' ? 'true' : undefined}
+        >
           <Sparkles className="w-4 h-4" />
-          <span>{isEn ? 'Appearance & Themes' : 'المظهر والثيمات'}</span>
+          <span>{isEn ? 'Themes (10+10)' : 'الثيمات (10 نهاري + 10 ليلي)'}</span>
         </button>
 
         <button
@@ -1256,7 +965,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           data-keep-white={settingsTab === 'backup' ? 'true' : undefined}
         >
           <Database className="w-4 h-4" />
-          <span>{isEn ? 'Backup & Logs' : 'النسخ الاحتياطي والسجلات'}</span>
+          <span>{isEn ? 'Hourly Backup & Cloud' : 'النسخ الاحتياطي والسحابي'}</span>
         </button>
       </div>
 
@@ -1286,51 +995,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         />
       )}
 
-      {settingsTab === 'backup' && readings && departments && users && (
-        <BackupManager
-          readings={readings}
-          departments={departments}
-          users={users}
-          lang={lang}
-        />
-      )}
-
-      {settingsTab === 'launcher' && (
+      {/* Unified Backup & Cloud Sync Tab */}
+      {settingsTab === 'backup' && (
         <div className="space-y-5">
-          {/* Dedicated Encyclopedia of Launcher Layouts */}
-          <LauncherEncyclopediaPanel
-            savedLayoutId={launcherLayout}
-            onSaveLayoutId={onSaveLauncherLayout}
-            canManage={canEdit}
-            activeTheme={activeTheme}
-            lang={lang}
-          />
+          {cloudSyncSlot}
 
-          {/* 50 Launcher Theme Presets */}
-          <LauncherSettingsCard
-            savedLauncherId={savedLauncherId}
-            onSaveLauncherId={onSaveLauncherId}
-            canManage={canEdit}
-            activeTheme={activeTheme}
-            lang={lang}
-          />
-        </div>
-      )}
-
-      {settingsTab === 'appearance' && (
-        <div className="space-y-5">
-          {/* Founder Branding & Welcome Message */}
-          {branding && onUpdateBranding && onPreviewWelcome && (
-            <BrandingSettingsCard
-              branding={branding}
-              onUpdateBranding={onUpdateBranding}
-              onPreviewWelcome={onPreviewWelcome}
-              isFounder={isFounder}
-              activeTheme={activeTheme}
+          {readings && departments && users && (
+            <BackupManager
+              readings={readings}
+              departments={departments}
+              users={users}
               lang={lang}
+              activeTheme={activeTheme}
             />
           )}
-
 
           {/* System Diagnostics & Export/Import Settings Card */}
           {(() => {
@@ -1419,8 +1097,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </h3>
                       <p className="text-xs mt-0.5" style={{ color: activeTheme.muted }}>
                         {isEn
-                          ? 'Inspect local plant cache health and export/restore your visual settings JSON across devices.'
-                          : 'فحص حالة الذاكرة المحلية للتطبيق مع إمكانية تصدير واستيراد إعدادات المظهر كملف JSON.'}
+                          ? 'Inspect local cache health and export/restore your visual settings JSON across devices.'
+                          : 'فحص حالة الذاكرة المحلية مع إمكانية تصدير واستيراد إعدادات المظهر كملف JSON.'}
                       </p>
                     </div>
                   </div>
@@ -1484,7 +1162,174 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             );
           })()}
+        </div>
+      )}
 
+      {settingsTab === 'launcher' && (
+        <div className="space-y-5">
+          {/* Dedicated Encyclopedia of Launcher Layouts */}
+          <LauncherEncyclopediaPanel
+            savedLayoutId={launcherLayout}
+            onSaveLayoutId={onSaveLauncherLayout}
+            canManage={canEdit}
+            activeTheme={activeTheme}
+            lang={lang}
+          />
+
+          {/* 50 Launcher Theme Presets */}
+          <LauncherSettingsCard
+            savedLauncherId={savedLauncherId}
+            onSaveLauncherId={onSaveLauncherId}
+            canManage={canEdit}
+            activeTheme={activeTheme}
+            lang={lang}
+          />
+        </div>
+      )}
+
+      {/* General & Welcome Tab */}
+      {settingsTab === 'appearance' && (
+        <div className="space-y-5">
+          {/* Collapsible Founder Welcome Message & Logos */}
+          {branding && onUpdateBranding && onPreviewWelcome && (
+            <BrandingSettingsCard
+              branding={branding}
+              onUpdateBranding={onUpdateBranding}
+              onPreviewWelcome={onPreviewWelcome}
+              isFounder={isFounder}
+              activeTheme={activeTheme}
+              lang={lang}
+            />
+          )}
+
+          {/* Quick Settings Summary & Direct Navigation Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={() => setSettingsTab('themes')}
+              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2`}
+              style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+            >
+              <Sparkles className="w-5 h-5" style={{ color: activeTheme.accent }} />
+              <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                {isEn ? 'Themes (10 Dark / 10 Light)' : 'الثيمات (10 ليلي + 10 نهاري)'}
+              </div>
+              <div className="text-[11px]" style={{ color: activeTheme.muted }}>
+                {isEn ? `Active: ${activeThemeName}` : `الحالي: ${activeThemeName}`}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsTab('launcher')}
+              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2`}
+              style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+            >
+              <LayoutGrid className="w-5 h-5" style={{ color: activeTheme.accent }} />
+              <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                {isEn ? 'Main Launcher' : 'الانشر الرئيسي'}
+              </div>
+              <div className="text-[11px]" style={{ color: activeTheme.muted }}>
+                {isEn ? `Preset #${savedLauncherId}` : `تصميم رقم #${savedLauncherId}`}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsTab('users')}
+              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2`}
+              style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+            >
+              <Users className="w-5 h-5" style={{ color: activeTheme.accent }} />
+              <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                {isEn ? 'Users & Permissions' : 'المستخدمون والصلاحيات'}
+              </div>
+              <div className="text-[11px]" style={{ color: activeTheme.muted }}>
+                {users ? (isEn ? `${users.length} accounts` : `${users.length} حساب مسجل`) : '—'}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsTab('backup')}
+              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2`}
+              style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}55` }}
+            >
+              <Database className="w-5 h-5" style={{ color: activeTheme.accent }} />
+              <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                {isEn ? 'Hourly Backup & Cloud' : 'النسخ الاحتياطي والسحابي'}
+              </div>
+              <div className="text-[11px]" style={{ color: activeTheme.muted }}>
+                {isEn ? 'Firebase Sync + JSON Backup' : 'السحابة + النسخ الساعي + JSON'}
+              </div>
+            </button>
+          </div>
+
+          {/* Quick Day/Night Mode Switcher Card */}
+          <div
+            className="p-4 sm:p-5 rounded-2xl border shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+          >
+            <div>
+              <h3 className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                {isEn ? 'Quick Display Mode' : 'تبديل سريع للوضع الليلي / النهاري'}
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: activeTheme.muted }}>
+                {isEn
+                  ? 'Switch instantly between Dark and Light mode, or open the Themes tab for all 10+10 palettes.'
+                  : 'بدّل فوراً بين الوضع الليلي والنهاري، أو افتح تبويب الثيمات لاختيار من 10 ليلي و10 نهاري.'}
+              </p>
+            </div>
+            <div
+              className="flex items-center gap-1.5 p-1 rounded-xl border shrink-0"
+              style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border }}
+            >
+              <button
+                disabled={!canEdit}
+                onClick={() => {
+                  if (!canEdit) return;
+                  onSelectMode('dark');
+                  if (!DARK_THEMES.some((t) => t.id === currentTheme)) {
+                    onSelectTheme(DARK_THEMES[0].id);
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${!canEdit ? 'opacity-65 cursor-not-allowed' : ''}`}
+                style={
+                  currentMode === 'dark'
+                    ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                    : { color: activeTheme.muted }
+                }
+              >
+                <Moon className="w-4 h-4" />
+                <span>{isEn ? 'Dark' : 'ليلي'}</span>
+              </button>
+              <button
+                disabled={!canEdit}
+                onClick={() => {
+                  if (!canEdit) return;
+                  onSelectMode('light');
+                  if (!LIGHT_THEMES.some((t) => t.id === currentTheme)) {
+                    onSelectTheme(LIGHT_THEMES[0].id);
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${!canEdit ? 'opacity-65 cursor-not-allowed' : ''}`}
+                style={
+                  currentMode === 'light'
+                    ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                    : { color: activeTheme.muted }
+                }
+              >
+                <Sun className="w-4 h-4" />
+                <span>{isEn ? 'Light' : 'نهاري'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Themes Tab (10 Dark + 10 Light ONLY) */}
+      {settingsTab === 'themes' && (
+        <div className="space-y-5">
       {/* Header */}
       <div
         className="p-4 sm:p-6 rounded-2xl border shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all duration-300"
@@ -1500,18 +1345,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 borderColor: `${activeTheme.accent}55`,
               }}
             >
-              {isEn ? 'Appearance & Style Settings' : 'إعدادات المظهر والأنماط'}
+              {isEn ? 'Themes & Styles' : 'الثيمات والمظهر'}
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold" style={{ color: activeTheme.text }}>
             {isEn
-              ? `Themes & Display Styles (${THEME_STYLES.length} Themes × ${STYLES.length} Styles)`
-              : `الثيمات واستايلات وأنماط العرض (${THEME_STYLES.length} ثيم × ${STYLES.length} استايل)`}
+              ? `Themes (${DARK_THEMES.length} Dark + ${LIGHT_THEMES.length} Light)`
+              : `الثيمات (${DARK_THEMES.length} ليلي + ${LIGHT_THEMES.length} نهاري)`}
           </h2>
           <p className="text-xs sm:text-sm mt-1" style={{ color: activeTheme.muted }}>
             {isEn
-              ? 'Apply a ready-made Theme Style in one click or freely customize color palette, layout shape, and light/dark mode.'
-              : 'اختر ثيم استايل جاهز بضغطة واحدة أو خصّص اللون ونمط العرض والوضع الليلي/النهاري بحرية — يُطبّق ويُحفظ تلقائياً على التطبيق بالكامل.'}
+              ? 'Choose from 10 Dark and 10 Light curated palettes or apply a matching ready-made theme style in one click.'
+              : 'اختر من 10 ثيمات ليلية و10 ثيمات نهارية فقط — يُطبّق ويُحفظ تلقائياً على التطبيق بالكامل.'}
           </p>
         </div>
 
@@ -1623,8 +1468,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {(
                 [
                   { id: 'all', label: isEn ? `All (${THEME_STYLES.length})` : `الكل (${THEME_STYLES.length})` },
-                  { id: 'dark', label: isEn ? 'Dark (20)' : 'ليلي (20)' },
-                  { id: 'light', label: isEn ? 'Light (20)' : 'نهاري (20)' },
+                  { id: 'dark', label: isEn ? `Dark (${DARK_THEMES.length})` : `ليلي (${DARK_THEMES.length})` },
+                  { id: 'light', label: isEn ? `Light (${LIGHT_THEMES.length})` : `نهاري (${LIGHT_THEMES.length})` },
                 ] as const
               ).map((tab) => (
                 <button

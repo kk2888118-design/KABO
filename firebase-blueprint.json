@@ -197,6 +197,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "description", "permissions", "ownerId", "updatedAt"]
+    },
+    "PlantCustomTableRecord": {
+      "title": "PlantCustomTableRecord",
+      "description": "Custom operational table created in Design Department and filled by operators, with columns/rows serialized as bounded JSON.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "targetDepartmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "columnsJson": { "type": "string", "maxLength": 50000 },
+        "rowsJson": { "type": "string", "maxLength": 500000 },
+        "createdBy": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "operationalDay": { "type": "string", "maxLength": 32 },
+        "entryMode": { "type": "string", "enum": ["columns", "rows"] },
+        "paramColId": { "type": "string", "maxLength": 128 },
+        "unitColId": { "type": "string", "maxLength": 128 },
+        "lockStructure": { "type": "boolean" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "targetDepartmentId", "columnsJson", "rowsJson", "createdBy", "createdAt", "ownerId", "updatedAt"]
+    },
+    "PlantArchivedTableRecord": {
+      "title": "PlantArchivedTableRecord",
+      "description": "Daily archived snapshot of a custom operational table with optional supervisor approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tableId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 160 },
+        "operationalDay": { "type": "string", "maxLength": 32 },
+        "archivedAt": { "type": "string", "maxLength": 64 },
+        "columnsJson": { "type": "string", "maxLength": 50000 },
+        "rowsJson": { "type": "string", "maxLength": 500000 },
+        "createdBy": { "type": "string", "maxLength": 140 },
+        "approved": { "type": "boolean" },
+        "approvedBy": { "type": "string", "maxLength": 140 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tableId", "title", "departmentId", "departmentName", "operationalDay", "archivedAt", "columnsJson", "rowsJson", "createdBy", "ownerId", "updatedAt"]
+    },
+    "PlantAppStateRecord": {
+      "title": "PlantAppStateRecord",
+      "description": "Compact bounded JSON document syncing remaining shared plant modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payloadJson": { "type": "string", "maxLength": 400000 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "payloadJson", "ownerId", "updatedAt"]
     }
   },
   "firestore": {
@@ -243,6 +302,18 @@
     "/plantRoles/{roleId}": {
       "schema": { "$ref": "#/entities/PlantRoleRecord" },
       "description": "Role definitions and assigned permissions."
+    },
+    "/plantCustomTables/{tableId}": {
+      "schema": { "$ref": "#/entities/PlantCustomTableRecord" },
+      "description": "Custom operational tables synced across devices."
+    },
+    "/plantArchivedTables/{archiveId}": {
+      "schema": { "$ref": "#/entities/PlantArchivedTableRecord" },
+      "description": "Archived daily snapshots of custom operational tables."
+    },
+    "/plantAppState/{stateId}": {
+      "schema": { "$ref": "#/entities/PlantAppStateRecord" },
+      "description": "Synced plant settings and remaining modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs)."
     }
   }
 }

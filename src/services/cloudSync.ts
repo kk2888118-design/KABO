@@ -20,6 +20,8 @@ import {
   OperationType,
 } from './cloudHelpers';
 import {
+  ArchivedTableRecord,
+  CustomTable,
   Department,
   InventoryItem,
   MaintenanceTask,
@@ -28,6 +30,7 @@ import {
   PlantAlert,
   RoleDefinition,
   ShiftHandover,
+  TableColumn,
   User,
 } from '../types';
 import { isHashedPassword } from '../utils/passwordHash';
@@ -37,8 +40,29 @@ function safeId(raw: string): string {
   return cleaned || `id-${Date.now()}`;
 }
 
-function clampStr(val: string | undefined, max: number): string {
-  return String(val ?? '').slice(0, max);
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(val: string): number {
+  return utf8Encoder.encode(val).length;
+}
+
+function clampStr(val: string | undefined, maxBytes: number): string {
+  const s = String(val ?? '');
+  if (utf8ByteLength(s) <= maxBytes) return s;
+  let bytes = 0;
+  let out = '';
+  for (const ch of s) {
+    const chBytes = utf8ByteLength(ch);
+    if (bytes + chBytes > maxBytes) break;
+    bytes += chBytes;
+    out += ch;
+  }
+  return out;
+}
+
+function clampNum(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.min(max, Math.max(min, val));
 }
 
 function isQuotaError(err: unknown): boolean {
@@ -72,6 +96,9 @@ export interface CloudSnapshotPayload {
   alerts: PlantAlert[];
   users: User[];
   roles: RoleDefinition[];
+  customTables: CustomTable[];
+  archivedTables: ArchivedTableRecord[];
+  appState: Record<string, { value: unknown; clientUpdatedAt?: string }>;
   meta?: { launcherId: number; launcherLayout: string };
 }
 
@@ -142,6 +169,83 @@ export async function pullUsersAndRoles(
   }
 }
 
+function safeParseJsonArray<T>(raw: unknown): T[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapDocToCustomTable(data: Record<string, unknown>): CustomTable {
+  const columns = safeParseJsonArray<TableColumn>(data.columnsJson);
+  const rows = safeParseJsonArray<Record<string, unknown>>(data.rowsJson);
+  const tbl: CustomTable = {
+    id: String(data.id),
+    title: String(data.title || 'جدول مخصص'),
+    targetDepartmentId: String(data.targetDepartmentId || 'all'),
+    columns,
+    rows,
+    createdBy: String(data.createdBy || ''),
+    createdAt: String(data.createdAt || new Date().toISOString()),
+  };
+  if (typeof data.operationalDay === 'string' && data.operationalDay) tbl.operationalDay = data.operationalDay;
+  if (data.entryMode === 'columns' || data.entryMode === 'rows') tbl.entryMode = data.entryMode;
+  if (typeof data.paramColId === 'string' && data.paramColId) tbl.paramColId = data.paramColId;
+  if (typeof data.unitColId === 'string' && data.unitColId) tbl.unitColId = data.unitColId;
+  if (typeof data.lockStructure === 'boolean') tbl.lockStructure = data.lockStructure;
+  if (typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt) tbl.updatedAt = data.clientUpdatedAt;
+  return tbl;
+}
+
+function mapDocToArchivedTable(data: Record<string, unknown>): ArchivedTableRecord {
+  const columns = safeParseJsonArray<TableColumn>(data.columnsJson);
+  const rows = safeParseJsonArray<Record<string, unknown>>(data.rowsJson);
+  const rec: ArchivedTableRecord = {
+    id: String(data.id),
+    tableId: String(data.tableId || ''),
+    title: String(data.title || 'جدول مؤرشف'),
+    departmentId: String(data.departmentId || 'all'),
+    departmentName: String(data.departmentName || ''),
+    operationalDay: String(data.operationalDay || ''),
+    archivedAt: String(data.archivedAt || new Date().toISOString()),
+    columns,
+    rows,
+    createdBy: String(data.createdBy || ''),
+  };
+  if (typeof data.approved === 'boolean') rec.approved = data.approved;
+  if (typeof data.approvedBy === 'string' && data.approvedBy) rec.approvedBy = data.approvedBy;
+  if (typeof data.approvedAt === 'string' && data.approvedAt) rec.approvedAt = data.approvedAt;
+  return rec;
+}
+
+export async function pullTables(
+  fbUser: FirebaseUser,
+  isAdmin: boolean
+): Promise<{ customTables: CustomTable[]; archivedTables: ArchivedTableRecord[] }> {
+  if (!isUserAuthorizedForSync(fbUser)) {
+    throw new Error('Email must be verified for cloud sync.');
+  }
+  try {
+    const [tablesSnap, archivesSnap] = await Promise.all([
+      getDocs(buildScopedQuery('plantCustomTables', fbUser, isAdmin, 80)),
+      getDocs(buildScopedQuery('plantArchivedTables', fbUser, isAdmin, 100)),
+    ]);
+    const customTables: CustomTable[] = [];
+    const archivedTables: ArchivedTableRecord[] = [];
+    tablesSnap.forEach((d) => customTables.push(mapDocToCustomTable(d.data() as Record<string, unknown>)));
+    archivesSnap.forEach((d) => archivedTables.push(mapDocToArchivedTable(d.data() as Record<string, unknown>)));
+    customTables.sort((a, b) => ((a.updatedAt || a.createdAt) < (b.updatedAt || b.createdAt) ? 1 : -1));
+    archivedTables.sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : -1));
+    return { customTables, archivedTables };
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.LIST, 'plantCustomTables');
+  }
+}
+
 export async function pullCloudWorkspace(
   fbUser: FirebaseUser,
   isAdmin: boolean
@@ -160,22 +264,41 @@ export async function pullCloudWorkspace(
     alerts: [],
     users: [],
     roles: [],
+    customTables: [],
+    archivedTables: [],
+    appState: {},
   };
 
   try {
-    const [deptsSnap, mediaSnap, readingsSnap, handoversSnap, maintSnap, invSnap, alertsSnap, usersSnap, rolesSnap, metaSnap] =
-      await Promise.all([
-        getDocs(buildScopedQuery('plantDepartments', fbUser, isAdmin, 60)),
-        getDocs(buildScopedQuery('plantDepartmentMedia', fbUser, isAdmin, 60)),
-        getDocs(buildScopedQuery('plantReadings', fbUser, isAdmin, 150)),
-        getDocs(buildScopedQuery('plantHandovers', fbUser, isAdmin, 100)),
-        getDocs(buildScopedQuery('plantMaintenance', fbUser, isAdmin, 100)),
-        getDocs(buildScopedQuery('plantInventory', fbUser, isAdmin, 120)),
-        getDocs(buildScopedQuery('plantAlerts', fbUser, isAdmin, 100)),
-        getDocs(buildScopedQuery('plantUsers', fbUser, isAdmin, 100)),
-        getDocs(buildScopedQuery('plantRoles', fbUser, isAdmin, 50)),
-        getDoc(doc(db, 'plantMeta', 'shared')),
-      ]);
+    const [
+      deptsSnap,
+      mediaSnap,
+      readingsSnap,
+      handoversSnap,
+      maintSnap,
+      invSnap,
+      alertsSnap,
+      usersSnap,
+      rolesSnap,
+      tablesSnap,
+      archivesSnap,
+      appStateSnap,
+      metaSnap,
+    ] = await Promise.all([
+      getDocs(buildScopedQuery('plantDepartments', fbUser, isAdmin, 60)),
+      getDocs(buildScopedQuery('plantDepartmentMedia', fbUser, isAdmin, 60)),
+      getDocs(buildScopedQuery('plantReadings', fbUser, isAdmin, 150)),
+      getDocs(buildScopedQuery('plantHandovers', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantMaintenance', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantInventory', fbUser, isAdmin, 120)),
+      getDocs(buildScopedQuery('plantAlerts', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantUsers', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantRoles', fbUser, isAdmin, 50)),
+      getDocs(buildScopedQuery('plantCustomTables', fbUser, isAdmin, 80)),
+      getDocs(buildScopedQuery('plantArchivedTables', fbUser, isAdmin, 100)),
+      getDocs(buildScopedQuery('plantAppState', fbUser, isAdmin, 30)),
+      getDoc(doc(db, 'plantMeta', 'shared')),
+    ]);
 
     mediaSnap.forEach((d) => {
       const data = d.data();
@@ -307,6 +430,23 @@ export async function pullCloudWorkspace(
 
     usersSnap.forEach((d) => out.users.push(mapDocToUser(d.data() as Record<string, unknown>)));
     rolesSnap.forEach((d) => out.roles.push(mapDocToRole(d.data() as Record<string, unknown>)));
+    tablesSnap.forEach((d) => out.customTables.push(mapDocToCustomTable(d.data() as Record<string, unknown>)));
+    archivesSnap.forEach((d) => out.archivedTables.push(mapDocToArchivedTable(d.data() as Record<string, unknown>)));
+    out.customTables.sort((a, b) => ((a.updatedAt || a.createdAt) < (b.updatedAt || b.createdAt) ? 1 : -1));
+    out.archivedTables.sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : -1));
+    appStateSnap.forEach((d) => {
+      const data = d.data();
+      if (typeof data.id === 'string' && typeof data.payloadJson === 'string') {
+        try {
+          out.appState[data.id] = {
+            value: JSON.parse(data.payloadJson),
+            clientUpdatedAt: typeof data.clientUpdatedAt === 'string' ? data.clientUpdatedAt : undefined,
+          };
+        } catch {
+          // ignore malformed JSON entry
+        }
+      }
+    });
 
     if (metaSnap.exists()) {
       const m = metaSnap.data();
@@ -388,14 +528,14 @@ export async function pushReading(reading: MeterReading): Promise<void> {
       ownerId: user.uid,
       createdAt: serverTimestamp(),
     };
-    if (typeof reading.unitIndex === 'number') payload.unitIndex = Math.max(1, Math.min(100, Math.round(reading.unitIndex)));
-    if (typeof reading.pressure === 'number' && Number.isFinite(reading.pressure)) payload.pressure = reading.pressure;
-    if (typeof reading.flow === 'number' && Number.isFinite(reading.flow)) payload.flow = reading.flow;
-    if (typeof reading.tds === 'number' && Number.isFinite(reading.tds)) payload.tds = reading.tds;
-    if (typeof reading.ph === 'number' && Number.isFinite(reading.ph)) payload.ph = Math.min(14, Math.max(0, reading.ph));
-    if (typeof reading.temperature === 'number' && Number.isFinite(reading.temperature)) payload.temperature = reading.temperature;
-    if (typeof reading.power === 'number' && Number.isFinite(reading.power)) payload.power = reading.power;
-    if (typeof reading.recovery === 'number' && Number.isFinite(reading.recovery)) payload.recovery = Math.min(100, Math.max(0, reading.recovery));
+    if (typeof reading.unitIndex === 'number' && Number.isFinite(reading.unitIndex)) payload.unitIndex = Math.max(1, Math.min(100, Math.round(reading.unitIndex)));
+    if (typeof reading.pressure === 'number' && Number.isFinite(reading.pressure)) payload.pressure = clampNum(reading.pressure, 0, 1000);
+    if (typeof reading.flow === 'number' && Number.isFinite(reading.flow)) payload.flow = clampNum(reading.flow, 0, 1000000);
+    if (typeof reading.tds === 'number' && Number.isFinite(reading.tds)) payload.tds = clampNum(reading.tds, 0, 100000);
+    if (typeof reading.ph === 'number' && Number.isFinite(reading.ph)) payload.ph = clampNum(reading.ph, 0, 14);
+    if (typeof reading.temperature === 'number' && Number.isFinite(reading.temperature)) payload.temperature = clampNum(reading.temperature, -20, 150);
+    if (typeof reading.power === 'number' && Number.isFinite(reading.power)) payload.power = clampNum(reading.power, 0, 1000000);
+    if (typeof reading.recovery === 'number' && Number.isFinite(reading.recovery)) payload.recovery = clampNum(reading.recovery, 0, 100);
 
     await setDoc(doc(db, 'plantReadings', id), payload);
   } catch (err) {
@@ -501,8 +641,8 @@ export async function pushInventoryItem(item: InventoryItem): Promise<void> {
       id,
       name: clampStr(item.name, 140),
       category: item.category,
-      quantity: Math.max(0, Number(item.quantity || 0)),
-      minQuantity: Math.max(0, Number(item.minQuantity || 0)),
+      quantity: clampNum(Number(item.quantity || 0), 0, 10000000),
+      minQuantity: clampNum(Number(item.minQuantity || 0), 0, 10000000),
       unit: clampStr(item.unit || 'قطعة', 40),
       ownerId: user.uid,
       updatedAt: serverTimestamp(),
@@ -667,5 +807,126 @@ export async function removePlantRole(roleId: string): Promise<void> {
   } catch (err) {
     if (isQuotaError(err)) throw err;
     handleFirestoreError(err, OperationType.DELETE, `plantRoles/${id}`);
+  }
+}
+
+export async function pushCustomTable(tbl: CustomTable): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(tbl.id);
+  const path = `plantCustomTables/${id}`;
+  const columnsJson = JSON.stringify(Array.isArray(tbl.columns) ? tbl.columns : []);
+  const rowsJson = JSON.stringify(Array.isArray(tbl.rows) ? tbl.rows : []);
+  if (utf8ByteLength(columnsJson) > 48000) {
+    throw new Error('Table columns exceed cloud size limit (48KB UTF-8).');
+  }
+  if (utf8ByteLength(rowsJson) > 480000) {
+    throw new Error('Table rows exceed cloud size limit (480KB UTF-8). Please archive older rows.');
+  }
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      title: clampStr(tbl.title || 'جدول مخصص', 200),
+      targetDepartmentId: clampStr(tbl.targetDepartmentId || 'all', 64),
+      columnsJson,
+      rowsJson,
+      createdBy: clampStr(tbl.createdBy || '', 140),
+      createdAt: clampStr(tbl.createdAt || new Date().toISOString(), 64),
+      clientUpdatedAt: clampStr(tbl.updatedAt || new Date().toISOString(), 64),
+      ownerId: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (tbl.operationalDay) payload.operationalDay = clampStr(tbl.operationalDay, 32);
+    if (tbl.entryMode === 'columns' || tbl.entryMode === 'rows') payload.entryMode = tbl.entryMode;
+    if (tbl.paramColId) payload.paramColId = clampStr(tbl.paramColId, 128);
+    if (tbl.unitColId) payload.unitColId = clampStr(tbl.unitColId, 128);
+    if (typeof tbl.lockStructure === 'boolean') payload.lockStructure = tbl.lockStructure;
+    await setDoc(doc(db, 'plantCustomTables', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeCustomTable(tableId: string): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(tableId);
+  try {
+    await deleteDoc(doc(db, 'plantCustomTables', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantCustomTables/${id}`);
+  }
+}
+
+export async function pushArchivedTable(rec: ArchivedTableRecord): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(rec.id);
+  const path = `plantArchivedTables/${id}`;
+  const columnsJson = JSON.stringify(Array.isArray(rec.columns) ? rec.columns : []);
+  const rowsJson = JSON.stringify(Array.isArray(rec.rows) ? rec.rows : []);
+  if (utf8ByteLength(columnsJson) > 48000 || utf8ByteLength(rowsJson) > 480000) {
+    throw new Error('Archived table exceeds cloud size limit (UTF-8).');
+  }
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      tableId: clampStr(rec.tableId || id, 128),
+      title: clampStr(rec.title || 'جدول مؤرشف', 200),
+      departmentId: clampStr(rec.departmentId || 'all', 64),
+      departmentName: clampStr(rec.departmentName || '', 160),
+      operationalDay: clampStr(rec.operationalDay || '', 32),
+      archivedAt: clampStr(rec.archivedAt || new Date().toISOString(), 64),
+      columnsJson,
+      rowsJson,
+      createdBy: clampStr(rec.createdBy || '', 140),
+      ownerId: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof rec.approved === 'boolean') payload.approved = rec.approved;
+    if (rec.approvedBy) payload.approvedBy = clampStr(rec.approvedBy, 140);
+    if (rec.approvedAt) payload.approvedAt = clampStr(rec.approvedAt, 64);
+    await setDoc(doc(db, 'plantArchivedTables', id), payload);
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeArchivedTable(archiveId: string): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(archiveId);
+  try {
+    await deleteDoc(doc(db, 'plantArchivedTables', id));
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.DELETE, `plantArchivedTables/${id}`);
+  }
+}
+
+export async function pushAppState(stateId: string, value: unknown): Promise<void> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) return;
+  const id = safeId(stateId).slice(0, 64);
+  const path = `plantAppState/${id}`;
+  const payloadJson = JSON.stringify(value ?? null);
+  const byteSize = utf8ByteLength(payloadJson);
+  if (byteSize > 380000) {
+    throw new Error(`plantAppState/${id} exceeds 380KB UTF-8 limit (${Math.round(byteSize / 1024)}KB).`);
+  }
+  try {
+    await setDoc(doc(db, 'plantAppState', id), {
+      id,
+      payloadJson,
+      clientUpdatedAt: new Date().toISOString(),
+      ownerId: fbUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
