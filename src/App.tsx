@@ -180,12 +180,10 @@ export default function App() {
       departmentId: 'design',
       status: 'active',
     };
-    try {
-      localStorage.setItem('ro_kabo_users', JSON.stringify([kaboUser]));
-    } catch {
-      // ignore
-    }
-    return [kaboUser];
+    const loaded = safeLoadArray<User>('ro_kabo_users', [kaboUser]).filter(
+      (u) => typeof u.id === 'string' && typeof u.name === 'string'
+    );
+    return loaded.length > 0 ? loaded : [kaboUser];
   });
   const [readings, setReadings] = useState<MeterReading[]>(() =>
     safeLoadArray<MeterReading>('ro_kabo_readings', INITIAL_READINGS).filter(r => typeof r.id === 'string' && typeof r.departmentId === 'string')
@@ -1636,8 +1634,17 @@ export default function App() {
       const admin = await isFirebaseAdmin(cred.user);
       setFbAdmin(admin);
       setSyncMessage(lang === 'en' ? 'Connected to Google Cloud Sync.' : 'تم ربط حساب Google بنجاح.');
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Failed to sign in with Google');
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('auth/unauthorized-domain')) {
+        setSyncError(
+          lang === 'en'
+            ? 'Domain not authorized in Firebase Console. Please add this domain in Firebase Console -> Authentication -> Settings -> Authorized domains.'
+            : 'النطاق (Domain) غير مرخص في منصة Firebase. يرجى إضافته في لوحة تحكم Firebase > Authentication > Settings > Authorized domains.'
+        );
+      } else {
+        setSyncError(msg);
+      }
     }
   };
 
