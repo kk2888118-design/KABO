@@ -1,8 +1,1 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "app.vercel.kabo_virid.twa",
-        "sha256_cert_fingerprints": ["F1:D3:2D:11:90:78:11:35:02:65:CB:F6:85:E8:CF:D8:F3:C8:0D:65:2A:FE:E3:6F:04:22:16:EF:FE:EF:41:C1"]
-      }
-    }]
+
