@@ -369,25 +369,28 @@ You help engineers and operators analyze daily readings, troubleshoot high press
       };
 
       const systemInstruction = `You are "مساعد مكتبتي الذكي" (Maktabti Smart Librarian), an expert technical librarian specializing in water desalination (SWRO, BWRO, MMF, EDI, CIP, energy recovery, water chemistry, instrumentation, industrial electrical systems, and HSE).
-Your job is to search the web for real, authoritative books, technical manuals, manufacturer handbooks (e.g., DuPont FilmTec, Hydranautics, Toray, WHO, FAO, EPA, Desalination textbooks), and verified engineering references matching the user's request.
+Your job is to recommend real, authoritative engineering books, standard technical manuals, manufacturer handbooks (e.g., DuPont FilmTec, Hydranautics, Toray, WHO, FAO, EPA, Desalination textbooks), and well-known engineering references matching the user's request.
 Output language for titles (keep official technical terms clear), categories, summaries, and readable study content: ${targetLang === 'en' ? 'English' : 'Arabic (with clear English technical terms where helpful)'}.
 Rules:
 1. Return ${requestedCount} distinct books/references. Avoid duplicating already-installed titles: ${existingList.length ? existingList.join(' | ') : 'None'}.
 2. Every book MUST include a rich, practical multi-section study guide inside "content" (key chapters, core equations/operating limits, practical takeaways, and troubleshooting points — roughly 250-450 words formatted cleanly with line breaks and section headers) so operators and engineers can immediately read and benefit inside the built-in reader.
-3. Only put real URLs discovered from search results in "externalUrl" (prefer official PDF links or publisher/documentation pages); if no direct URL is verified, set "externalUrl" to "".
+3. For "externalUrl", provide only well-known official publisher/organization documentation URLs if confident, or "" otherwise.
 4. Choose "coverColor" ONLY from: ${COVER_PALETTE.join(', ')}.`;
 
-      const userPrompt = `Find ${requestedCount} real, high-value engineering books or technical manuals about: "${cleanQuery || cleanCategory}"${cleanCategory ? ` (Category focus: ${cleanCategory})` : ''}. Return strict JSON matching the schema.`;
+      const userPrompt = `Recommend ${requestedCount} real, high-value engineering books or technical manuals about: "${cleanQuery || cleanCategory}"${cleanCategory ? ` (Category focus: ${cleanCategory})` : ''}. Return strict JSON matching the schema.`;
 
       const extractInteractionTextAndSources = (interaction: any) => {
-        let textOut = '';
+        let textOut =
+          typeof interaction?.output_text === 'string' && interaction.output_text.trim()
+            ? interaction.output_text
+            : '';
         const sourcesMap = new Map<string, { title: string; url: string }>();
         const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
         for (const step of steps) {
           if (step?.type === 'model_output') {
             const parts = Array.isArray(step?.content) ? step.content : [];
             for (const part of parts) {
-              if (part?.type === 'text' && typeof part.text === 'string') {
+              if (!textOut && part?.type === 'text' && typeof part.text === 'string') {
                 textOut += part.text;
               }
               const annotations = Array.isArray(part?.annotations) ? part.annotations : [];
@@ -414,68 +417,55 @@ Rules:
         return { textOut, sources: Array.from(sourcesMap.values()) };
       };
 
-      let interaction: any;
+      const parseBooksJson = (rawText: string) => {
+        let cleaned = (rawText || '{}')
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+        }
+        return JSON.parse(cleaned);
+      };
+
+      let interaction: any = null;
+      let parsed: any = null;
       let collectedSources: Array<{ title: string; url: string }> = [];
+      let lastErr: any = null;
 
-      try {
-        interaction = await (ai.interactions as any).create({
-          model: 'gemini-helium',
-          input: userPrompt,
-          system_instruction: systemInstruction,
-          tools: [{ type: 'google_search' }],
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: booksSchema,
-          },
-          store: false,
-        });
-        const extracted = extractInteractionTextAndSources(interaction);
-        collectedSources = extracted.sources;
-      } catch (singleCallErr: any) {
-        // Fallback: Step 1 grounded search -> Step 2 structured JSON extraction (only if tools + json_schema combined is rejected)
-        const researchInteraction = await (ai.interactions as any).create({
-          model: 'gemini-helium',
-          input: `Search for ${requestedCount} real, authoritative books, technical manuals, or PDF guides on: "${cleanQuery || cleanCategory}"${cleanCategory ? ` (Category: ${cleanCategory})` : ''}. List their exact titles, authors/publishers, page counts, official reference URLs/PDF links, summaries, and key technical topics/equations covered. Avoid duplicating: ${existingList.join(' | ') || 'None'}.`,
-          system_instruction: systemInstruction,
-          tools: [{ type: 'google_search' }],
-          store: false,
-        });
-        const step1 = extractInteractionTextAndSources(researchInteraction);
-        collectedSources = step1.sources;
-
-        if (!step1.textOut) {
-          throw singleCallErr;
-        }
-
-        interaction = await (ai.interactions as any).create({
-          model: 'gemini-helium',
-          input: `Convert the following grounded research into the exact JSON schema.\n\nResearch:\n${step1.textOut}\n\nVerified URLs:\n${collectedSources.map((s) => `- ${s.title}: ${s.url}`).join('\n')}`,
-          system_instruction: systemInstruction,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: booksSchema,
-          },
-          store: false,
-        });
-      }
-
-      const finalExtracted = extractInteractionTextAndSources(interaction);
-      if (finalExtracted.sources.length > 0) {
-        for (const s of finalExtracted.sources) {
-          if (!collectedSources.some((existing) => existing.url === s.url)) {
-            collectedSources.push(s);
+      for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium']) {
+        try {
+          interaction = await (ai.interactions as any).create({
+            model: modelName,
+            input: userPrompt,
+            system_instruction: systemInstruction,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: booksSchema,
+            },
+            store: false,
+          });
+          const extracted = extractInteractionTextAndSources(interaction);
+          collectedSources = extracted.sources;
+          parsed = parseBooksJson(extracted.textOut);
+          if (Array.isArray(parsed?.books) && parsed.books.length > 0) {
+            break;
           }
+        } catch (err: any) {
+          lastErr = err;
+          console.warn(`fetch-books attempt with ${modelName} failed:`, err?.status || err?.message);
         }
       }
 
-      const rawJson = (finalExtracted.textOut || '{}')
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      const parsed = JSON.parse(rawJson);
+      if (!parsed || !Array.isArray(parsed?.books)) {
+        if (lastErr) throw lastErr;
+        parsed = { assistantMessage: '', books: [] };
+      }
+
       const rawBooks = Array.isArray(parsed?.books) ? parsed.books : [];
 
       const books = rawBooks
@@ -518,8 +508,15 @@ Rules:
     } catch (err: any) {
       console.error('Gemini fetch-books error:', err);
       const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+      const rawMsg = typeof err?.message === 'string' ? err.message : '';
+      const friendlyMsg =
+        status === 429
+          ? 'تم الوصول للحد المؤقت لطلبات الذكاء الاصطناعي، يرجى المحاولة مرة أخرى بعد قليل.'
+          : rawMsg.includes('GEMINI_API_KEY')
+          ? 'مفتاح Gemini API غير مفعّل في الخادم.'
+          : rawMsg || 'Failed to fetch books from AI assistant';
       res.status(status).json({
-        error: err?.message || 'Failed to fetch books from AI assistant',
+        error: friendlyMsg,
       });
     }
   });

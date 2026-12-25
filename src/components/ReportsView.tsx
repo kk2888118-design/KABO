@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { ArchivedTableRecord, Department, MeterReading, TableColumn } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArchivedTableRecord, CustomTable, Department, MeterReading, TableColumn, User } from '../types';
 import {
   Archive,
   Calendar,
   Clock,
+  Database,
   Download,
   Eye,
   FileSpreadsheet,
@@ -28,9 +29,11 @@ import {
 } from '../utils/plantUtils';
 import { ThemeOption } from './SettingsView';
 import { Lang, getDeptDisplayName, getDeptNameById, getLocale } from '../utils/i18n';
+import { DesignDepartmentView } from './DesignDepartmentView';
 
 interface ReportsViewProps {
   departments: Department[];
+  allDepartments?: Department[];
   readings: MeterReading[];
   archivedTables: ArchivedTableRecord[];
   onDeleteArchivedTable: (id: string) => void;
@@ -39,6 +42,17 @@ interface ReportsViewProps {
   canExport?: boolean;
   canDeleteArchive?: boolean;
   canApproveArchive?: boolean;
+  canViewArchive?: boolean;
+  canManageData?: boolean;
+  customTables?: CustomTable[];
+  onSaveCustomTable?: (table: CustomTable) => void;
+  onDeleteCustomTable?: (tableId: string) => void;
+  currentUser?: User;
+  requestedTab?: 'archive' | 'readings' | 'data-management' | null;
+  onConsumeRequestedTab?: () => void;
+  initialTargetDeptId?: string | null;
+  onConsumeInitialTarget?: () => void;
+  aiEnabled?: boolean;
   activeTheme?: ThemeOption;
   lang?: Lang;
 }
@@ -47,6 +61,7 @@ const isTimeColumn = (col: TableColumn) => isTimeColumnMeta(col);
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   departments,
+  allDepartments,
   readings,
   archivedTables,
   onDeleteArchivedTable,
@@ -55,6 +70,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   canExport = true,
   canDeleteArchive = true,
   canApproveArchive = true,
+  canViewArchive = true,
+  canManageData = false,
+  customTables = [],
+  onSaveCustomTable,
+  onDeleteCustomTable,
+  currentUser,
+  requestedTab = null,
+  onConsumeRequestedTab,
+  initialTargetDeptId = null,
+  onConsumeInitialTarget,
+  aiEnabled = true,
   activeTheme,
   lang = 'ar',
 }) => {
@@ -70,7 +96,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const accentColor = activeTheme ? activeTheme.accent : '#00b4d8';
   const accentText = activeTheme ? activeTheme.accentText : '#ffffff';
 
-  const [activeTab, setActiveTab] = useState<'archive' | 'readings'>('archive');
+  const canShowDataManagement = Boolean(canManageData && onSaveCustomTable && onDeleteCustomTable && currentUser);
+  const [activeTab, setActiveTab] = useState<'archive' | 'readings' | 'data-management'>(
+    !canViewArchive && canShowDataManagement
+      ? 'data-management'
+      : requestedTab || (initialTargetDeptId ? 'data-management' : 'archive')
+  );
+
+  useEffect(() => {
+    if (requestedTab) {
+      if (requestedTab === 'data-management' && canShowDataManagement) {
+        setActiveTab('data-management');
+      } else if (requestedTab !== 'data-management' && canViewArchive) {
+        setActiveTab(requestedTab);
+      }
+      onConsumeRequestedTab?.();
+    } else if (initialTargetDeptId && canShowDataManagement) {
+      setActiveTab('data-management');
+    }
+  }, [requestedTab, initialTargetDeptId, canShowDataManagement, canViewArchive, onConsumeRequestedTab]);
+
+  const designDepts = allDepartments && allDepartments.length > 0 ? allDepartments : departments;
+  const designDeptObj = designDepts.find((d) => d.id === 'design') || designDepts[0];
   const [selectedDeptId, setSelectedDeptId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
@@ -385,19 +432,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 color: accentColor,
               }}
             >
-              {isEn ? 'Performance Reports & Daily Archive' : 'تقارير الأداء والأرشيف اليومي'}
+              {isEn ? 'Daily Archive & Data Management' : 'الأرشيف وإدارة البيانات والجداول اليومية'}
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold" style={{ color: textCol }}>
-            {isEn ? 'Reports, Tables & Archive Hub — RO. KABO' : 'مركز التقارير والجداول والأرشيف — RO. KABO'}
+            {isEn ? 'Archive & Data Management — RO. KABO' : 'الأرشيف وإدارة البيانات — RO. KABO'}
           </h2>
           <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
             {isEn
-              ? 'Automatic table archiving every 24 hours at 6:00 AM with Excel and PDF export.'
-              : 'أرشفة الجداول تلقائياً كل 24 ساعة عند الساعة 6:00 صباحاً مع تصدير تقارير Excel و PDF.'}
+              ? 'Automatic daily table archiving (6:00 AM), Excel/PDF export, and unified table design & data management.'
+              : 'أرشفة الجداول تلقائياً كل 24 ساعة (6:00 صباحاً) وتصدير Excel و PDF، مع إدارة البيانات ومخزن الجداول في مكان واحد.'}
           </p>
         </div>
-        {canExport && (
+        {canExport && canViewArchive && (
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => exportToExcel(filteredReadings, departments, 'RO_KABO_Comprehensive_Report.xlsx')}
@@ -422,7 +469,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {/* Reports & Archive Summary KPI Bar */}
-      {(() => {
+      {canViewArchive && activeTab !== 'data-management' && (() => {
         const approvedCount = archivedTables.filter((a) => a.approved).length;
         const abnormalReadingsCount = readings.filter((r) => r.status !== 'normal').length;
         return (
@@ -500,51 +547,80 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       {/* Main Tabs */}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={() => setActiveTab('archive')}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
-          style={
-            activeTab === 'archive'
-              ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-              : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
-          }
-          data-keep-white={activeTab === 'archive' ? 'true' : undefined}
-        >
-          <Archive className="w-4 h-4" />
-          <span>{isEn ? 'Daily Tables Archive (6 AM)' : 'أرشيف الجداول اليومية (6 صباحاً)'}</span>
-          <span
-            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
-            style={{
-              backgroundColor: activeTab === 'archive' ? 'rgba(255,255,255,0.22)' : cardAltBg,
-              color: activeTab === 'archive' ? accentText : accentColor,
-            }}
+        {canViewArchive && (
+          <button
+            onClick={() => setActiveTab('archive')}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            style={
+              activeTab === 'archive'
+                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+            }
+            data-keep-white={activeTab === 'archive' ? 'true' : undefined}
           >
-            {archivedTables.length}
-          </span>
-        </button>
+            <Archive className="w-4 h-4" />
+            <span>{isEn ? 'Daily Tables Archive (6 AM)' : 'أرشيف الجداول اليومية (6 صباحاً)'}</span>
+            <span
+              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+              style={{
+                backgroundColor: activeTab === 'archive' ? 'rgba(255,255,255,0.22)' : cardAltBg,
+                color: activeTab === 'archive' ? accentText : accentColor,
+              }}
+            >
+              {archivedTables.length}
+            </span>
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('readings')}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
-          style={
-            activeTab === 'readings'
-              ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-              : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
-          }
-          data-keep-white={activeTab === 'readings' ? 'true' : undefined}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>{isEn ? 'All Readings Log' : 'السجل الشامل للقراءات'}</span>
-          <span
-            className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
-            style={{
-              backgroundColor: activeTab === 'readings' ? 'rgba(255,255,255,0.22)' : cardAltBg,
-              color: activeTab === 'readings' ? accentText : accentColor,
-            }}
+        {canViewArchive && (
+          <button
+            onClick={() => setActiveTab('readings')}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            style={
+              activeTab === 'readings'
+                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+            }
+            data-keep-white={activeTab === 'readings' ? 'true' : undefined}
           >
-            {readings.length}
-          </span>
-        </button>
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{isEn ? 'All Readings Log' : 'السجل الشامل للقراءات'}</span>
+            <span
+              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+              style={{
+                backgroundColor: activeTab === 'readings' ? 'rgba(255,255,255,0.22)' : cardAltBg,
+                color: activeTab === 'readings' ? accentText : accentColor,
+              }}
+            >
+              {readings.length}
+            </span>
+          </button>
+        )}
+
+        {canShowDataManagement && (
+          <button
+            onClick={() => setActiveTab('data-management')}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            style={
+              activeTab === 'data-management'
+                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+            }
+            data-keep-white={activeTab === 'data-management' ? 'true' : undefined}
+          >
+            <Database className="w-4 h-4" />
+            <span>{isEn ? 'Data Management' : 'إدارة البيانات'}</span>
+            <span
+              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+              style={{
+                backgroundColor: activeTab === 'data-management' ? 'rgba(255,255,255,0.22)' : cardAltBg,
+                color: activeTab === 'data-management' ? accentText : accentColor,
+              }}
+            >
+              {customTables.length}
+            </span>
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -564,7 +640,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {activeTab === 'archive' ? (
+      {activeTab === 'data-management' && canShowDataManagement && currentUser && onSaveCustomTable && onDeleteCustomTable ? (
+        <DesignDepartmentView
+          department={designDeptObj}
+          departments={designDepts}
+          customTables={customTables}
+          onSaveCustomTable={onSaveCustomTable}
+          onDeleteCustomTable={onDeleteCustomTable}
+          currentUser={currentUser}
+          activeTheme={activeTheme}
+          initialTargetDeptId={initialTargetDeptId}
+          onConsumeInitialTarget={onConsumeInitialTarget}
+          aiEnabled={aiEnabled}
+          lang={lang}
+          embedded
+        />
+      ) : activeTab === 'archive' ? (
         <div className="space-y-4">
           {/* Auto-archive 6 AM Info + Manual Trigger */}
           <div

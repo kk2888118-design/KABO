@@ -1150,11 +1150,11 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
             <p className="text-xs max-w-md mx-auto" style={{ color: mutedCol }}>
               {isEn ? (
                 <>
-                  Tables are assigned to this department from the <strong>Design &amp; Engineering Table Warehouse</strong>, then appear here for direct reading entry.
+                  Tables are assigned to this department from <strong>Data Management</strong> inside Archive, then appear here for direct reading entry.
                 </>
               ) : (
                 <>
-                  يتم اختيار وإنزال الجداول لهذا القسم من <strong>مخزن الجداول في قسم التصميم والهندسة</strong>، وبعدها يظهر الجدول هنا وتتم جميع الإدخالات منه مباشرة.
+                  يتم اختيار وإنزال الجداول لهذا القسم من <strong>إدارة البيانات داخل قسم الأرشيف</strong>، وبعدها يظهر الجدول هنا وتتم جميع الإدخالات منه مباشرة.
                 </>
               )}
             </p>
@@ -1166,7 +1166,7 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                 data-keep-white="true"
               >
                 <Archive className="w-4 h-4" />
-                <span>{isEn ? 'Open Table Warehouse' : 'الذهاب لمخزن الجداول (قسم التصميم والهندسة)'}</span>
+                <span>{isEn ? 'Open Data Management' : 'الذهاب لإدارة البيانات (داخل الأرشيف)'}</span>
               </button>
             )}
           </div>
@@ -1397,8 +1397,8 @@ export const DepartmentView: React.FC<DepartmentViewProps> = ({
                 </div>
                 <p className="text-xs" style={{ color: mutedCol }}>
                   {isEn
-                    ? 'Entries are submitted exclusively through tables deployed from the Design Table Warehouse.'
-                    : 'يتم الإدخال حصراً عبر الجداول المُنزَّلة من مخزن الجداول في قسم التصميم والهندسة.'}
+                    ? 'Entries are submitted exclusively through tables deployed from Data Management inside Archive.'
+                    : 'يتم الإدخال حصراً عبر الجداول المُنزَّلة من إدارة البيانات داخل قسم الأرشيف.'}
                 </p>
                 <div className="flex justify-center gap-2 pt-2">
                   <button

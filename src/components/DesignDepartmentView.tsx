@@ -55,6 +55,7 @@ interface DesignDepartmentViewProps {
   onConsumeInitialTarget?: () => void;
   aiEnabled?: boolean;
   lang?: Lang;
+  embedded?: boolean;
 }
 
 interface Notice {
@@ -81,6 +82,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
   onConsumeInitialTarget,
   aiEnabled = true,
   lang = 'ar',
+  embedded = false,
 }) => {
   const isEn = lang === 'en';
   const isRtl = lang === 'ar';
@@ -731,7 +733,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
   });
 
   return (
-    <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5 text-xs sm:text-sm">
+    <div className={embedded ? 'space-y-5 text-xs sm:text-sm' : 'max-w-7xl mx-auto p-3 sm:p-6 space-y-5 text-xs sm:text-sm'}>
       {/* Inline Notification Banner */}
       {notice && (
         <div
@@ -769,16 +771,16 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
               }}
             >
               <Archive className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Design & Engineering • Table Warehouse' : 'قسم التصميم والهندسة • مخزن الجداول'}</span>
+              <span>{isEn ? 'Archive • Data Management' : 'الأرشيف • إدارة البيانات'}</span>
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold" style={{ color: textCol }}>
-            {isEn ? 'Master Table Warehouse & Department Deployment' : 'مخزن جميع الجداول المصممة وتوزيعها على الأقسام'}
+            {isEn ? 'Data Management & Table Warehouse' : 'إدارة البيانات ومخزن الجداول وتوزيعها على الأقسام'}
           </h2>
           <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
             {isEn
-              ? 'Design or import any number of tables, keep them in the warehouse, then deploy them (or copies) directly to any department.'
-              : 'صمّم أو استورد أي عدد من الجداول واحفظها هنا في المخزن، ثم اختر القسم الذي تريد إنزال الجدول (أو نسخة منه) إليه مباشرة.'}
+              ? 'Design, manage, or import any number of tables, keep them in Data Management, then deploy them directly to any department.'
+              : 'صمّم أو استورد أي عدد من الجداول وأدر بياناتها هنا، ثم اختر القسم الذي تريد إنزال الجدول (أو نسخة منه) إليه مباشرة.'}
           </p>
         </div>
 

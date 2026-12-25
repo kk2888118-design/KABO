@@ -1,18 +1,8 @@
 import React from 'react';
 import { Department, PermissionKey } from '../types';
 import { ThemeOption } from './SettingsView';
-import { getDeptDisplayName, Lang, TEXTS } from '../utils/i18n';
+import { Lang, TEXTS } from '../utils/i18n';
 import {
-  LayoutDashboard,
-  FlaskConical,
-  Filter,
-  Waves,
-  Cpu,
-  Droplets,
-  Users,
-  PenTool,
-  Receipt,
-  Warehouse,
   Wrench,
   Zap,
   Sparkles,
@@ -27,11 +17,11 @@ import {
 } from 'lucide-react';
 
 interface SidebarProps {
-  departments: Department[];
+  departments?: Department[];
   activeView: string;
   onSelectView: (view: string) => void;
   activeDepartmentId?: string;
-  onSelectDepartment: (deptId: string) => void;
+  onSelectDepartment?: (deptId: string) => void;
   activeTheme?: ThemeOption;
   userPermissions?: Set<PermissionKey>;
   canViewDesign?: boolean;
@@ -40,14 +30,11 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  departments,
   activeView,
   onSelectView,
   activeDepartmentId,
-  onSelectDepartment,
   activeTheme,
   userPermissions,
-  canViewDesign,
   lang = 'ar',
   onCloseMobile,
 }) => {
@@ -55,31 +42,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isRtl = lang === 'ar';
   const NavChevron = isRtl ? ChevronLeft : ChevronRight;
   const can = (perm: PermissionKey) => !userPermissions || userPermissions.has(perm);
-  const getDeptIcon = (iconName: string) => {
-    switch (iconName) {
-      case 'FlaskConical': return <FlaskConical className="w-3.5 h-3.5" />;
-      case 'Filter': return <Filter className="w-3.5 h-3.5" />;
-      case 'Waves': return <Waves className="w-3.5 h-3.5" />;
-      case 'Cpu': return <Cpu className="w-3.5 h-3.5" />;
-      case 'Droplets': return <Droplets className="w-3.5 h-3.5" />;
-      case 'Users': return <Users className="w-3.5 h-3.5" />;
-      case 'PenTool': return <PenTool className="w-3.5 h-3.5" />;
-      case 'Receipt': return <Receipt className="w-3.5 h-3.5" />;
-      case 'Warehouse': return <Warehouse className="w-3.5 h-3.5" />;
-      case 'Wrench': return <Wrench className="w-3.5 h-3.5" />;
-      case 'Zap': return <Zap className="w-3.5 h-3.5" />;
-      default: return <FlaskConical className="w-3.5 h-3.5" />;
-    }
-  };
 
   const cardBg = activeTheme ? activeTheme.card : '#131c29';
-  const cardAltBg = activeTheme ? activeTheme.cardAlt : '#1e293b';
   const accentColor = activeTheme ? activeTheme.accent : '#00b4d8';
   const accentText = activeTheme?.accentText || '#ffffff';
-  const textColor = activeTheme ? activeTheme.text : '#f1f5f9';
-
-  // Filter out design from the departments list below if we feature it right under reports, or keep remaining 10 departments
-  const otherDepartments = departments.filter(d => d.id !== 'design');
+  const isArchiveActive =
+    activeView === 'reports' || (activeView === 'department' && activeDepartmentId === 'design');
 
   return (
     <aside
@@ -134,31 +102,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
-            onClick={() => onSelectView('ai-assistant')}
-            data-keep-white={activeView === 'ai-assistant' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'ai-assistant'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'ai-assistant' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
-              <span>{t.aiAssistant}</span>
-            </div>
-            <NavChevron className="w-3.5 h-3.5 opacity-60" />
-          </button>
-
-          <button
             onClick={() => onSelectView('reports')}
-            data-keep-white={activeView === 'reports' ? 'true' : undefined}
+            data-keep-white={isArchiveActive ? 'true' : undefined}
             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'reports'
+              isArchiveActive
                 ? 'text-white shadow-md'
                 : 'hover:bg-slate-800/80 text-slate-300'
             }`}
-            style={activeView === 'reports' ? { backgroundColor: accentColor, color: accentText } : {}}
+            style={isArchiveActive ? { backgroundColor: accentColor, color: accentText } : {}}
           >
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
@@ -166,28 +117,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <NavChevron className="w-3.5 h-3.5 opacity-60" />
           </button>
-
-          {(canViewDesign ?? can('inventory.manage')) && (
-            <button
-              onClick={() => {
-                onSelectDepartment('design');
-                onSelectView('department');
-              }}
-              data-keep-white={activeView === 'department' && activeDepartmentId === 'design' ? 'true' : undefined}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                activeView === 'department' && activeDepartmentId === 'design'
-                  ? 'text-white shadow-md'
-                  : 'hover:bg-slate-800/80 text-slate-300'
-              }`}
-              style={activeView === 'department' && activeDepartmentId === 'design' ? { backgroundColor: accentColor, color: accentText } : {}}
-            >
-              <div className="flex items-center gap-2">
-                <PenTool className="w-4 h-4 text-cyan-400" />
-                <span>{t.designWarehouse}</span>
-              </div>
-              <NavChevron className="w-3.5 h-3.5 opacity-60" />
-            </button>
-          )}
 
           <button
             onClick={() => onSelectView('maintenance')}
@@ -275,53 +204,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <NavChevron className="w-3.5 h-3.5 opacity-60" />
             </button>
           )}
-        </div>
-
-        {/* Departments list */}
-        <div className="space-y-1 pt-2 border-t border-slate-800">
-          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2 mb-1 flex items-center justify-between">
-            <span>{t.otherDepts}</span>
-          </div>
-
-          {otherDepartments.map((dept) => {
-            const isActive = activeView === 'department' && activeDepartmentId === dept.id;
-            return (
-              <button
-                key={dept.id}
-                onClick={() => {
-                  onSelectDepartment(dept.id);
-                  onSelectView('department');
-                }}
-                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                  isActive
-                    ? 'border shadow-sm'
-                    : 'hover:bg-slate-800/70 text-slate-300'
-                }`}
-                style={isActive ? { backgroundColor: `${accentColor}22`, borderColor: accentColor, color: textColor } : {}}
-              >
-                <div className="flex items-center gap-2 truncate">
-                  <div
-                    data-keep-white={isActive ? 'true' : undefined}
-                    className={`${dept.image ? 'w-8 h-8 overflow-hidden p-0 rounded-lg' : 'p-1 rounded'} shrink-0 flex items-center justify-center`}
-                    style={{
-                      backgroundColor: isActive ? accentColor : cardAltBg,
-                      color: isActive ? accentText : accentColor,
-                    }}
-                  >
-                    {dept.image ? (
-                      <img src={dept.image} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      getDeptIcon(dept.icon)
-                    )}
-                  </div>
-                  <span className="truncate">{getDeptDisplayName(dept, lang)}</span>
-                </div>
-                <span className="text-[9px] bg-slate-800 text-slate-400 px-1 py-0.5 rounded shrink-0">
-                  {dept.unitCount > 1 ? `${dept.unitCount}` : t.unitWord}
-                </span>
-              </button>
-            );
-          })}
         </div>
       </div>
     </aside>

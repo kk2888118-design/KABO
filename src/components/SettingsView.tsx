@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Layout, Check, Moon, Sun, Sparkles, Eye, Lock, LayoutGrid, Users, Database, Activity, Download, Upload, CheckCircle2 } from 'lucide-react';
+import QRCode from 'qrcode';
+import { Settings, Layout, Check, Moon, Sun, Sparkles, Eye, Lock, LayoutGrid, Users, Database, Activity, Download, Upload, CheckCircle2, Share2, MessageCircle, Mail, Link2, Copy, QrCode, ExternalLink, RotateCcw } from 'lucide-react';
 import { BrandingConfig, User, Department, RoleDefinition, AuditLogEntry, MeterReading } from '../types';
 import {
   Lang,
@@ -758,6 +759,99 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activeThemeName = getThemeDisplayName(activeTheme.id, activeTheme.name, lang);
   const [presetFilter, setPresetFilter] = useState<'all' | 'dark' | 'light'>('all');
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
+  const defaultAppUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://ro-kabo.app';
+  const [shareUrl, setShareUrl] = useState<string>(defaultAppUrl);
+  const [shareQrDataUrl, setShareQrDataUrl] = useState<string>('');
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+
+  const cleanShareUrl = shareUrl.trim() || defaultAppUrl;
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(cleanShareUrl, {
+      width: 240,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (active) setShareQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [cleanShareUrl]);
+
+  const shareTitle = 'RO. KABO — نظام إدارة وتشغيل محطة تحلية المياه';
+  const shareMessage = isEn
+    ? `Open RO. KABO Water Desalination Plant Management System via this link:\n${cleanShareUrl}`
+    : `افتح تطبيق RO. KABO لإدارة وتشغيل محطة تحلية المياه عبر الرابط التالي:\n${cleanShareUrl}`;
+
+  const copyTextSafely = async (text: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    const ok = await copyTextSafely(cleanShareUrl);
+    if (ok) {
+      setCopiedShareLink(true);
+      setShareNotice(isEn ? 'App link copied to clipboard.' : 'تم نسخ رابط التطبيق بنجاح.');
+      setTimeout(() => setCopiedShareLink(false), 2500);
+      setTimeout(() => setShareNotice(null), 3500);
+    }
+  };
+
+  const handleQuickShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'RO. KABO',
+          text: isEn
+            ? 'RO. KABO Water Desalination Plant Management System'
+            : 'نظام إدارة وتشغيل محطة تحلية المياه RO. KABO',
+          url: cleanShareUrl,
+        });
+        setShareNotice(isEn ? 'Share dialog opened.' : 'تم فتح نافذة المشاركة السريعة.');
+        setTimeout(() => setShareNotice(null), 3500);
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    await handleCopyShareLink();
+  };
+
+  const handleDownloadShareQr = () => {
+    if (!shareQrDataUrl) return;
+    const a = document.createElement('a');
+    a.href = shareQrDataUrl;
+    a.download = 'ro-kabo-app-qr.png';
+    a.click();
+    setShareNotice(isEn ? 'QR Code image downloaded.' : 'تم تحميل صورة رمز QR بنجاح.');
+    setTimeout(() => setShareNotice(null), 3500);
+  };
+
   const filteredThemeStyles =
     presetFilter === 'all'
       ? THEME_STYLES
@@ -1322,6 +1416,182 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <Sun className="w-4 h-4" />
                 <span>{isEn ? 'Light' : 'نهاري'}</span>
               </button>
+            </div>
+          </div>
+
+          {/* Share App Card (WhatsApp, Email, Quick Share, Copy Link, QR Code) */}
+          <div
+            className="p-4 sm:p-5 rounded-2xl border shadow-md space-y-4"
+            style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}55` }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3" style={{ borderColor: activeTheme.border }}>
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: `${activeTheme.accent}22`, color: activeTheme.accent }}
+                >
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base" style={{ color: activeTheme.text }}>
+                    {isEn ? 'Share App' : 'مشاركة التطبيق'}
+                  </h3>
+                  <p className="text-xs mt-0.5" style={{ color: activeTheme.muted }}>
+                    {isEn
+                      ? 'Send the app directly via WhatsApp, Email, Quick Share, Copy Link, or scannable QR code.'
+                      : 'شارك التطبيق مع فريق المحطة عبر واتساب أو الإيميل أو الرابط السريع أو نسخ الرابط أو رمز QR.'}
+                  </p>
+                </div>
+              </div>
+              {shareNotice && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{shareNotice}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-center">
+              {/* Left/Main: Quick Link + Share Actions */}
+              <div className="lg:col-span-2 space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1" style={{ color: activeTheme.muted }}>
+                    {isEn ? 'App Quick Link' : 'الرابط السريع للتطبيق'}
+                  </label>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Link2
+                        className={`w-3.5 h-3.5 absolute top-1/2 -translate-y-1/2 ${isEn ? 'left-3' : 'right-3'}`}
+                        style={{ color: activeTheme.accent }}
+                      />
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={shareUrl}
+                        onChange={(e) => setShareUrl(e.target.value)}
+                        placeholder={defaultAppUrl}
+                        className={`w-full py-2 rounded-xl border text-xs font-mono focus:outline-none ${isEn ? 'pl-8 pr-3' : 'pr-8 pl-3'}`}
+                        style={{
+                          backgroundColor: activeTheme.inputBg,
+                          borderColor: activeTheme.border,
+                          color: activeTheme.text,
+                        }}
+                      />
+                    </div>
+                    {shareUrl !== defaultAppUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setShareUrl(defaultAppUrl)}
+                        title={isEn ? 'Reset to current app URL' : 'استعادة الرابط الحالي'}
+                        className="px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1 transition hover:opacity-85 shrink-0"
+                        style={{
+                          backgroundColor: activeTheme.cardAlt,
+                          borderColor: activeTheme.border,
+                          color: activeTheme.muted,
+                        }}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <a
+                      href={cleanShareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition hover:opacity-90 shrink-0"
+                      style={{
+                        backgroundColor: activeTheme.cardAlt,
+                        borderColor: activeTheme.border,
+                        color: activeTheme.text,
+                      }}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" style={{ color: activeTheme.accent }} />
+                      <span>{isEn ? 'Open Link' : 'فتح الرابط'}</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* 4 Action Buttons: WhatsApp, Email, Quick Share, Copy Link */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(shareMessage)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                    data-keep-white="true"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>{isEn ? 'WhatsApp' : 'واتساب'}</span>
+                  </a>
+
+                  <a
+                    href={`mailto:?subject=${encodeURIComponent(shareTitle)}&body=${encodeURIComponent(shareMessage)}`}
+                    className="px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                    data-keep-white="true"
+                  >
+                    <Mail className="w-4 h-4 shrink-0" />
+                    <span>{isEn ? 'Email' : 'إيميل'}</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleQuickShare}
+                    className="px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition hover:opacity-90"
+                    style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+                    data-keep-white="true"
+                  >
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span>{isEn ? 'Quick Link' : 'رابط سريع'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyShareLink}
+                    className="px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition hover:opacity-90"
+                    style={{
+                      backgroundColor: copiedShareLink ? 'rgba(16, 185, 129, 0.16)' : activeTheme.cardAlt,
+                      borderColor: copiedShareLink ? '#10b981' : activeTheme.border,
+                      color: copiedShareLink ? '#10b981' : activeTheme.text,
+                    }}
+                  >
+                    {copiedShareLink ? <Check className="w-4 h-4 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+                    <span>{copiedShareLink ? (isEn ? 'Copied!' : 'تم النسخ!') : isEn ? 'Copy Link' : 'نسخ الرابط'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: Scannable QR Code Card */}
+              <div
+                className="p-3.5 rounded-2xl border flex flex-col items-center justify-center text-center gap-2"
+                style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border }}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: activeTheme.text }}>
+                  <QrCode className="w-4 h-4" style={{ color: activeTheme.accent }} />
+                  <span>{isEn ? 'App QR Code' : 'رمز QR للتطبيق'}</span>
+                </div>
+                <div className="p-2 rounded-xl bg-white shadow-sm border border-slate-200" data-keep-white="true">
+                  {shareQrDataUrl ? (
+                    <img src={shareQrDataUrl} alt="RO. KABO App QR" className="w-32 h-32 rounded" />
+                  ) : (
+                    <div className="w-32 h-32 flex items-center justify-center text-slate-400 text-[10px]">
+                      QR...
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadShareQr}
+                  disabled={!shareQrDataUrl}
+                  className="w-full px-3 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition hover:opacity-90 disabled:opacity-50"
+                  style={{
+                    backgroundColor: activeTheme.card,
+                    borderColor: `${activeTheme.accent}55`,
+                    color: activeTheme.accent,
+                  }}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Download QR' : 'تحميل رمز QR'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

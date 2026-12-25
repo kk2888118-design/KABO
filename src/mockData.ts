@@ -68,10 +68,10 @@ export const INITIAL_DEPARTMENTS: Department[] = [
   },
   {
     id: 'design',
-    name: 'قسم التصميم والهندسة',
-    code: 'DES-01',
+    name: 'إدارة البيانات',
+    code: 'DATA-01',
     icon: 'PenTool',
-    description: 'تصميم المخططات الهندسية P&ID، المحاكاة وتطوير العمليات',
+    description: 'إدارة البيانات وتصميم الجداول الهندسية وتوزيعها على الأقسام',
     unitCount: 1,
     supervisorId: 'f1',
     memberIds: []

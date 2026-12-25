@@ -85,7 +85,6 @@ import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { DepartmentView } from './components/DepartmentView';
-import { DesignDepartmentView } from './components/DesignDepartmentView';
 import { AiAssistant } from './components/AiAssistant';
 import { UserManagement } from './components/UserManagement';
 import { BackupManager } from './components/BackupManager';
@@ -166,12 +165,48 @@ function sanitizeCustomTables(raw: unknown): CustomTable[] {
     });
 }
 
+function dedupeLibraryItems(list: LibraryItem[]): LibraryItem[] {
+  const seenIds = new Set<string>();
+  const seenExact = new Set<string>();
+  const out: LibraryItem[] = [];
+  list.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const baseId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `lib-item-${idx}`;
+    const titleSig = typeof item.title === 'string' ? item.title.trim().toLowerCase() : '';
+    const exactSig = `${baseId}::${titleSig}`;
+    if (seenExact.has(exactSig)) {
+      return;
+    }
+    seenExact.add(exactSig);
+    let uniqueId = baseId;
+    if (seenIds.has(uniqueId)) {
+      let suffix = 1;
+      uniqueId = `${baseId}-${idx}`;
+      while (seenIds.has(uniqueId)) {
+        uniqueId = `${baseId}-${idx}-${suffix++}`;
+      }
+    }
+    seenIds.add(uniqueId);
+    out.push(uniqueId === item.id ? item : { ...item, id: uniqueId });
+  });
+  return out;
+}
+
 export default function App() {
   const [departments, setDepartments] = useState<Department[]>(() => {
     const loaded = safeLoadArray<Department>('ro_kabo_departments', INITIAL_DEPARTMENTS).filter(
       (d) => typeof d.id === 'string' && typeof d.name === 'string'
     );
-    const list = loaded.length > 0 ? loaded : INITIAL_DEPARTMENTS;
+    const baseList = loaded.length > 0 ? loaded : INITIAL_DEPARTMENTS;
+    const list = baseList.map((d) =>
+      d.id === 'design' && d.name === 'قسم التصميم والهندسة'
+        ? {
+            ...d,
+            name: 'إدارة البيانات',
+            code: d.code === 'DES-01' ? 'DATA-01' : d.code,
+          }
+        : d
+    );
     try {
       if (localStorage.getItem('ro_kabo_only_founder_v1') !== '1') {
         return list.map((d) => ({ ...d, supervisorId: 'f1', memberIds: [] }));
@@ -304,7 +339,7 @@ export default function App() {
     safeLoadArray<WorkOrder>('ro_kabo_work_orders', [])
   );
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(() =>
-    safeLoadArray<LibraryItem>('ro_kabo_library_items', INITIAL_LIBRARY_ITEMS)
+    dedupeLibraryItems(safeLoadArray<LibraryItem>('ro_kabo_library_items', INITIAL_LIBRARY_ITEMS))
   );
   const [energyConfig, setEnergyConfig] = useState<EnergyCostConfig>(() => {
     try {
@@ -766,6 +801,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [activeDepartmentId, setActiveDepartmentId] = useState<string>('swro');
   const [designTargetDeptId, setDesignTargetDeptId] = useState<string | null>(null);
+  const [reportsRequestedTab, setReportsRequestedTab] = useState<'archive' | 'readings' | 'data-management' | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   // Settings: Mode (Dark/Light), Themes (10 each), and Styles (Persisted in localStorage)
@@ -1011,7 +1047,7 @@ export default function App() {
       setWorkOrders(next);
     }
     if (Array.isArray(stateMap.libraryItems?.value)) {
-      const next = stateMap.libraryItems.value as LibraryItem[];
+      const next = dedupeLibraryItems(stateMap.libraryItems.value as LibraryItem[]);
       lastPushedStateRef.current.libraryItems = JSON.stringify(next);
       setLibraryItems(next);
     }
@@ -1629,17 +1665,24 @@ export default function App() {
   };
 
   const navigateTo = (view: string, deptId?: string) => {
-    const isSameView = view === activeView;
-    const isSameDept = view !== 'department' || !deptId || deptId === activeDepartmentId;
+    let targetView = view;
+    let targetDeptId = deptId;
+    if ((targetView === 'department' && targetDeptId === 'design') || targetView === 'design') {
+      setReportsRequestedTab('data-management');
+      targetView = 'reports';
+      targetDeptId = undefined;
+    }
+    const isSameView = targetView === activeView;
+    const isSameDept = targetView !== 'department' || !targetDeptId || targetDeptId === activeDepartmentId;
     if (!isSameView || !isSameDept) {
       try {
-        window.history.pushState({ view, deptId }, '');
+        window.history.pushState({ view: targetView, deptId: targetDeptId }, '');
       } catch {
         // Ignore history API restrictions
       }
     }
-    setActiveView(view);
-    if (deptId) setActiveDepartmentId(deptId);
+    setActiveView(targetView);
+    if (targetDeptId) setActiveDepartmentId(targetDeptId);
     setMobileMenuOpen(false);
   };
 
@@ -1798,7 +1841,7 @@ export default function App() {
     const newReading: MeterReading = {
       ...newReadingData,
       status: derivedStatus,
-      id: `rd-${Date.now()}`,
+      id: `rd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toISOString(),
     };
     setReadings((prev) => [newReading, ...prev]);
@@ -1816,7 +1859,7 @@ export default function App() {
         .map((v) => `${v.labelAr}: ${v.value} ${v.unit} (${v.direction === 'high' ? '>' : '<'} ${v.limit})`)
         .join(' • ');
       const autoAlert: PlantAlert = {
-        id: `alt-th-${Date.now()}`,
+        id: `alt-th-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         departmentId: newReading.departmentId,
         level: derivedStatus === 'critical' ? 'critical' : 'warning',
@@ -1829,7 +1872,7 @@ export default function App() {
       }
     } else if (newReading.status !== 'normal') {
       const newAlert: PlantAlert = {
-        id: `alt-${Date.now()}`,
+        id: `alt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         departmentId: newReading.departmentId,
         level: newReading.status,
@@ -1986,7 +2029,7 @@ export default function App() {
   const handleCreateWorkOrder = (data: Omit<WorkOrder, 'id' | 'status' | 'createdAt'>) => {
     const created: WorkOrder = {
       ...data,
-      id: `wo-${Date.now()}`,
+      id: `wo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       status: 'open',
       createdAt: new Date().toISOString(),
     };
@@ -2029,12 +2072,19 @@ export default function App() {
   };
 
   const handleAddLibraryItem = (item: Omit<LibraryItem, 'id' | 'createdAt'>) => {
-    const created: LibraryItem = {
-      ...item,
-      id: `lib-${Date.now()}`,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setLibraryItems((prev) => [created, ...prev]);
+    const createdAt = new Date().toISOString().slice(0, 10);
+    setLibraryItems((prev) => {
+      let id = `lib-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      while (prev.some((existing) => existing.id === id)) {
+        id = `lib-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      }
+      const created: LibraryItem = {
+        ...item,
+        id,
+        createdAt,
+      };
+      return [created, ...prev];
+    });
   };
 
   const handleToggleLibraryBookmark = (itemId: string) => {
@@ -2634,53 +2684,6 @@ export default function App() {
             />
           )}
 
-          {activeView === 'department' && activeDepartmentId === 'design' && (
-            canViewDesign ? (
-              <DesignDepartmentView
-                department={activeDept}
-                departments={departments}
-                customTables={customTables}
-                onSaveCustomTable={(tbl) => {
-                  const stamped: CustomTable = { ...tbl, updatedAt: new Date().toISOString() };
-                  const next = [stamped, ...customTablesRef.current.filter((t) => t.id !== stamped.id)];
-                  persistCustomTablesNow(next);
-                  setCustomTables(next);
-                  syncCustomTableToCloud(stamped);
-                  logAudit('حفظ/إنزال جدول', 'inventory', `تم حفظ أو تحديث الجدول "${stamped.title}" (${stamped.targetDepartmentId})`);
-                }}
-                onDeleteCustomTable={(id) => {
-                  const target = customTablesRef.current.find((t) => t.id === id);
-                  const next = customTablesRef.current.filter((t) => t.id !== id);
-                  persistCustomTablesNow(next);
-                  setCustomTables(next);
-                  const activeFb = auth.currentUser || fbUser;
-                  if (activeFb && isUserAuthorizedForSync(activeFb)) {
-                    removeCustomTable(id).catch((err) => {
-                      setSyncError(err instanceof Error ? err.message : 'Cloud table delete failed');
-                    });
-                  }
-                  if (target) {
-                    logAudit('حذف جدول', 'inventory', `تم حذف الجدول "${target.title}"`);
-                  }
-                }}
-                currentUser={activeUser}
-                activeTheme={activeTheme}
-                initialTargetDeptId={designTargetDeptId}
-                onConsumeInitialTarget={() => setDesignTargetDeptId(null)}
-                aiEnabled={aiEnabled}
-                lang={lang}
-              />
-            ) : (
-              renderAccessDenied(
-                can('inventory.manage')
-                  ? lang === 'en'
-                    ? 'Design Department access'
-                    : 'صلاحية الوصول لقسم التصميم'
-                  : 'inventory.manage'
-              )
-            )
-          )}
-
           {activeView === 'department' && activeDepartmentId !== 'design' && (
             canAccessAllDepts || allowedDeptIds.has(activeDepartmentId) ? (
               <DepartmentView
@@ -2703,7 +2706,8 @@ export default function App() {
                 }}
                 onAddTableForDepartment={(deptId) => {
                   setDesignTargetDeptId(deptId);
-                  navigateTo('department', 'design');
+                  setReportsRequestedTab('data-management');
+                  navigateTo('reports');
                 }}
                 activeTheme={activeTheme}
                 canCreateReading={can('data.create')}
@@ -2811,10 +2815,11 @@ export default function App() {
             <AiAssistant departments={visibleDepartments} readings={visibleReadings} lang={lang} />
           )}
 
-          {activeView === 'reports' && (
-            can('data.view') ? (
+          {(activeView === 'reports' || (activeView === 'department' && activeDepartmentId === 'design')) && (
+            can('data.view') || canViewDesign ? (
               <ReportsView
                 departments={visibleDepartments}
+                allDepartments={departments}
                 readings={visibleReadings}
                 archivedTables={visibleArchivedTables}
                 onDeleteArchivedTable={(id) => {
@@ -2858,6 +2863,42 @@ export default function App() {
                 canExport={can('reports.export')}
                 canDeleteArchive={can('data.delete')}
                 canApproveArchive={can('data.approve')}
+                canViewArchive={can('data.view')}
+                canManageData={canViewDesign}
+                customTables={customTables}
+                onSaveCustomTable={(tbl) => {
+                  const stamped: CustomTable = { ...tbl, updatedAt: new Date().toISOString() };
+                  const next = [stamped, ...customTablesRef.current.filter((t) => t.id !== stamped.id)];
+                  persistCustomTablesNow(next);
+                  setCustomTables(next);
+                  syncCustomTableToCloud(stamped);
+                  logAudit('حفظ/إنزال جدول', 'inventory', `تم حفظ أو تحديث الجدول "${stamped.title}" (${stamped.targetDepartmentId})`);
+                }}
+                onDeleteCustomTable={(id) => {
+                  const target = customTablesRef.current.find((t) => t.id === id);
+                  const next = customTablesRef.current.filter((t) => t.id !== id);
+                  persistCustomTablesNow(next);
+                  setCustomTables(next);
+                  const activeFb = auth.currentUser || fbUser;
+                  if (activeFb && isUserAuthorizedForSync(activeFb)) {
+                    removeCustomTable(id).catch((err) => {
+                      setSyncError(err instanceof Error ? err.message : 'Cloud table delete failed');
+                    });
+                  }
+                  if (target) {
+                    logAudit('حذف جدول', 'inventory', `تم حذف الجدول "${target.title}"`);
+                  }
+                }}
+                currentUser={activeUser}
+                requestedTab={
+                  activeView === 'department' && activeDepartmentId === 'design'
+                    ? 'data-management'
+                    : reportsRequestedTab
+                }
+                onConsumeRequestedTab={() => setReportsRequestedTab(null)}
+                initialTargetDeptId={designTargetDeptId}
+                onConsumeInitialTarget={() => setDesignTargetDeptId(null)}
+                aiEnabled={aiEnabled}
                 lang={lang}
               />
             ) : (

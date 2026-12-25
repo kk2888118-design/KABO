@@ -387,7 +387,10 @@ export const PublicLibraryView: React.FC<PublicLibraryViewProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const seenIds = new Set<string>();
     return items.filter((item) => {
+      if (seenIds.has(item.id)) return false;
+      seenIds.add(item.id);
       if (tab === 'book' && item.type !== 'book') return false;
       if (tab === 'post' && item.type !== 'post') return false;
       if (tab === 'saved' && !item.bookmarked) return false;
@@ -646,8 +649,11 @@ export const PublicLibraryView: React.FC<PublicLibraryViewProps> = ({
   };
 
   const handleImportAllAiBooks = () => {
+    const batchAdded = new Set<string>();
     aiBooks.forEach((b) => {
-      if (!isBookAlreadyInLibrary(b.title)) {
+      const key = b.title.trim().toLowerCase();
+      if (!batchAdded.has(key) && !isBookAlreadyInLibrary(b.title)) {
+        batchAdded.add(key);
         handleImportAiBook(b);
       }
     });
@@ -1377,9 +1383,9 @@ export const PublicLibraryView: React.FC<PublicLibraryViewProps> = ({
                     <span>{isEn ? 'Grounded Web Sources:' : 'مصادر البحث الموثوقة:'}</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {aiSources.map((src) => (
+                    {aiSources.map((src, idx) => (
                       <a
-                        key={src.url}
+                        key={`${src.url}-${idx}`}
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -2267,9 +2273,9 @@ export const PublicLibraryView: React.FC<PublicLibraryViewProps> = ({
 
                   {readingItem.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-4 border-t" style={{ borderColor: readerStyles.border }}>
-                      {readingItem.tags.map((tag) => (
+                      {readingItem.tags.map((tag, idx) => (
                         <span
-                          key={tag}
+                          key={`${tag}-${idx}`}
                           className="text-xs font-semibold px-2.5 py-1 rounded-lg border"
                           style={{
                             borderColor: readerStyles.border,
