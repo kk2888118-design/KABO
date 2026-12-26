@@ -700,6 +700,7 @@ interface SettingsViewProps {
   onRestoreDefaultDepartments?: () => void;
   readings?: MeterReading[];
   initialTab?: 'appearance' | 'themes' | 'launcher' | 'users' | 'backup';
+  pendingApprovalCount?: number;
   aiEnabled?: boolean;
   onToggleAi?: (next: boolean) => void;
 }
@@ -745,6 +746,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRestoreDefaultDepartments,
   readings,
   initialTab = 'appearance',
+  pendingApprovalCount = 0,
   aiEnabled = true,
   onToggleAi,
 }) => {
@@ -1035,16 +1037,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <button
           type="button"
           onClick={() => setSettingsTab('users')}
-          className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition"
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+            pendingApprovalCount > 0 ? 'shadow-md shadow-orange-500/30 border border-orange-400' : ''
+          }`}
           style={
-            settingsTab === 'users'
+            pendingApprovalCount > 0
+              ? { backgroundColor: '#f97316', color: '#ffffff' }
+              : settingsTab === 'users'
               ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
               : { color: activeTheme.muted }
           }
-          data-keep-white={settingsTab === 'users' ? 'true' : undefined}
+          data-keep-white={settingsTab === 'users' || pendingApprovalCount > 0 ? 'true' : undefined}
         >
           <Users className="w-4 h-4" />
           <span>{isEn ? 'Users & Permissions' : 'المستخدمون والصلاحيات'}</span>
+          {pendingApprovalCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-black leading-none">
+              {pendingApprovalCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -1331,15 +1342,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => setSettingsTab('users')}
-              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2`}
-              style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+              className={`p-4 rounded-2xl border ${isEn ? 'text-left' : 'text-right'} transition hover:scale-[1.01] flex flex-col gap-2 ${
+                pendingApprovalCount > 0 ? 'shadow-md shadow-orange-500/20' : ''
+              }`}
+              style={
+                pendingApprovalCount > 0
+                  ? { backgroundColor: '#f9731618', borderColor: '#f97316' }
+                  : { backgroundColor: activeTheme.card, borderColor: activeTheme.border }
+              }
             >
-              <Users className="w-5 h-5" style={{ color: activeTheme.accent }} />
-              <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+              <div className="flex items-center justify-between w-full gap-2">
+                <Users
+                  className="w-5 h-5"
+                  style={{ color: pendingApprovalCount > 0 ? '#f97316' : activeTheme.accent }}
+                />
+                {pendingApprovalCount > 0 && (
+                  <span
+                    data-keep-white="true"
+                    className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black leading-none"
+                  >
+                    {pendingApprovalCount}
+                  </span>
+                )}
+              </div>
+              <div
+                className="font-bold text-sm"
+                style={{ color: pendingApprovalCount > 0 ? '#f97316' : activeTheme.text }}
+              >
                 {isEn ? 'Users & Permissions' : 'المستخدمون والصلاحيات'}
               </div>
-              <div className="text-[11px]" style={{ color: activeTheme.muted }}>
-                {users ? (isEn ? `${users.length} accounts` : `${users.length} حساب مسجل`) : '—'}
+              <div
+                className="text-[11px] font-semibold"
+                style={{ color: pendingApprovalCount > 0 ? '#ea580c' : activeTheme.muted }}
+              >
+                {pendingApprovalCount > 0
+                  ? isEn
+                    ? `${pendingApprovalCount} awaiting approval`
+                    : `${pendingApprovalCount} بانتظار موافقة المسؤول`
+                  : users
+                  ? isEn
+                    ? `${users.length} accounts`
+                    : `${users.length} حساب مسجل`
+                  : '—'}
               </div>
             </button>
 

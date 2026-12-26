@@ -45,6 +45,7 @@ interface ExecutiveDashboardProps {
   canViewReports?: boolean;
   canViewDesign?: boolean;
   canViewUsers?: boolean;
+  pendingApprovalCount?: number;
   canViewBackup?: boolean;
   canViewSettings?: boolean;
   canTrainAi?: boolean;
@@ -98,6 +99,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   launcherLayout,
   canViewReports = true,
   canViewUsers = false,
+  pendingApprovalCount = 0,
   canTrainAi = false,
   openWorkOrdersCount = 0,
   overdueMaintenanceCount = 0,
@@ -476,10 +478,27 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           {canViewUsers && (
             <button
               onClick={() => onNavigate('users')}
-              className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+              data-keep-white="true"
+              className={`px-2 py-1 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0 ${
+                pendingApprovalCount > 0
+                  ? 'bg-orange-500 hover:bg-orange-600 border border-orange-300/60 shadow-orange-500/30 animate-pulse'
+                  : 'bg-indigo-600 hover:bg-indigo-500'
+              }`}
+              title={
+                pendingApprovalCount > 0
+                  ? lang === 'en'
+                    ? `${pendingApprovalCount} user(s) pending admin approval`
+                    : `${pendingApprovalCount} مستخدم بانتظار موافقة المسؤول`
+                  : undefined
+              }
             >
               <Users className="w-3 h-3" />
               <span>{t.usersPermissions}</span>
+              {pendingApprovalCount > 0 && (
+                <span className="px-1 py-0.2 rounded-full bg-white/25 text-white text-[9px] font-black leading-tight">
+                  {pendingApprovalCount}
+                </span>
+              )}
             </button>
           )}
           {onOpenWhatsAppSummary && (

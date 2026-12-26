@@ -1674,6 +1674,16 @@ export default function App() {
   const visibleUsersForStaff = canViewFounder
     ? users
     : users.filter((u) => u.role !== 'founder');
+  const canSeePendingApprovals =
+    isFounderActor ||
+    can('users.view') ||
+    can('users.assign_role') ||
+    can('users.edit');
+  const pendingApprovalCount = canSeePendingApprovals
+    ? visibleUsersForStaff.filter(
+        (u) => Boolean(u.pendingApproval && u.role === 'guest' && u.status !== 'disabled')
+      ).length
+    : 0;
   const visibleRolesForStaff = canViewFounder
     ? roles
     : roles.filter((r) => r.id !== 'founder');
@@ -3153,6 +3163,7 @@ export default function App() {
                   canViewSettings={canViewSettings}
                   canTrainAi={canTrainAi}
                   isFounder={activeUser.role === 'founder'}
+                  pendingApprovalCount={pendingApprovalCount}
                   userAvatar={activeUser.avatar}
                   userName={activeUser.name}
                   lang={lang}
@@ -3239,6 +3250,7 @@ export default function App() {
               canViewReports={can('data.view')}
               canViewDesign={canViewDesign}
               canViewUsers={can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage')}
+              pendingApprovalCount={pendingApprovalCount}
               canViewBackup={can('system.backup')}
               canViewSettings={canViewSettings}
               canTrainAi={canTrainAi}
@@ -3709,6 +3721,7 @@ export default function App() {
                 onRestoreDefaultDepartments={handleRestoreDefaultDepartments}
                 readings={readings}
                 initialTab={activeView === 'users' ? 'users' : activeView === 'backup' ? 'backup' : 'appearance'}
+                pendingApprovalCount={pendingApprovalCount}
                 aiEnabled={aiEnabled}
                 onToggleAi={(next) => setAiEnabled(next)}
                 lang={lang}
@@ -4037,11 +4050,25 @@ export default function App() {
                     setShowUserSwitcherModal(false);
                     navigateTo('users');
                   }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition hover:opacity-90"
-                  style={{ backgroundColor: activeTheme.cardAlt, borderColor: `${activeTheme.accent}55`, color: activeTheme.accent }}
+                  data-keep-white={pendingApprovalCount > 0 ? 'true' : undefined}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition hover:opacity-90 ${
+                    pendingApprovalCount > 0
+                      ? 'bg-orange-500 hover:bg-orange-600 text-white border-orange-400 shadow-md shadow-orange-500/30'
+                      : ''
+                  }`}
+                  style={
+                    pendingApprovalCount > 0
+                      ? undefined
+                      : { backgroundColor: activeTheme.cardAlt, borderColor: `${activeTheme.accent}55`, color: activeTheme.accent }
+                  }
                 >
                   <Users className="w-3.5 h-3.5" />
                   <span>{lang === 'en' ? 'Open Full Users & Permissions Manager' : 'فتح صفحة إدارة المستخدمين والصلاحيات الكاملة'}</span>
+                  {pendingApprovalCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-black leading-none">
+                      {pendingApprovalCount}
+                    </span>
+                  )}
                 </button>
               </div>
             )}

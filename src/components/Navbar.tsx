@@ -1,8 +1,8 @@
 import React from 'react';
 import { User } from '../types';
 import { ThemeOption } from './SettingsView';
-import { getRoleDisplayName, Lang, LanguageToggle, TEXTS } from '../utils/i18n';
-import { Bell, Volume2, VolumeX, UserCheck, Sparkles, Menu, LogOut, Siren, Bot } from 'lucide-react';
+import { Lang, LanguageToggle, TEXTS } from '../utils/i18n';
+import { Bell, Volume2, VolumeX, Sparkles, Menu, LogOut, Siren, Bot } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User;
@@ -26,8 +26,6 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
-  currentUser,
-  onSwitchUser,
   onLogout,
   soundEnabled,
   onToggleSound,
@@ -49,38 +47,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isRtl = lang === 'ar';
 
   const isLight = activeTheme?.mode === 'light';
-
-  const getRoleBadge = (role: string) => {
-    const label = getRoleDisplayName(role, lang);
-    if (isLight) {
-      switch (role) {
-        case 'founder': return { label, bg: 'bg-amber-100 text-amber-800 border-amber-300' };
-        case 'manager': return { label, bg: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
-        case 'dept_head': return { label, bg: 'bg-violet-100 text-violet-800 border-violet-300' };
-        case 'shift_supervisor': return { label, bg: 'bg-sky-100 text-sky-800 border-sky-300' };
-        case 'supervisor': return { label, bg: 'bg-indigo-100 text-indigo-800 border-indigo-300' };
-        case 'electrical_engineer': return { label, bg: 'bg-yellow-100 text-yellow-800 border-yellow-300' };
-        case 'operator': return { label, bg: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
-        case 'technician': return { label, bg: 'bg-orange-100 text-orange-800 border-orange-300' };
-        case 'guest': return { label, bg: 'bg-zinc-100 text-zinc-700 border-zinc-300' };
-        default: return { label, bg: 'bg-slate-100 text-slate-700 border-slate-300' };
-      }
-    }
-    switch (role) {
-      case 'founder': return { label, bg: 'bg-amber-500/20 text-amber-300 border-amber-500/40' };
-      case 'manager': return { label, bg: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' };
-      case 'dept_head': return { label, bg: 'bg-violet-500/20 text-violet-300 border-violet-500/40' };
-      case 'shift_supervisor': return { label, bg: 'bg-sky-500/20 text-sky-300 border-sky-500/40' };
-      case 'supervisor': return { label, bg: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' };
-      case 'electrical_engineer': return { label, bg: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' };
-      case 'operator': return { label, bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' };
-      case 'technician': return { label, bg: 'bg-orange-500/20 text-orange-300 border-orange-500/40' };
-      case 'guest': return { label, bg: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/40' };
-      default: return { label, bg: 'bg-slate-700 text-slate-300 border-slate-600' };
-    }
-  };
-
-  const badge = getRoleBadge(currentUser.role);
   const cardBg = activeTheme ? activeTheme.card : '#131c29';
   const cardAltBg = activeTheme ? activeTheme.cardAlt : '#1e293b';
   const borderCol = activeTheme ? activeTheme.border : '#1e293b';
@@ -186,18 +152,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {alertCount}
               </span>
             )}
-          </button>
-
-          {/* User Switcher Quick Icon */}
-          <button
-            type="button"
-            onClick={onSwitchUser}
-            title={`${currentUser.name} — ${badge.label} (${t.switchUser})`}
-            aria-label={t.switchUser}
-            className="p-1.5 rounded-lg border transition shrink-0"
-            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
           </button>
 
           {/* AI Assistant Quick Toggle Button (Two Colors: Emerald for Open, Rose for Closed) */}

@@ -647,16 +647,25 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         {canUsersView && (
           <button
             onClick={() => setActiveTab('users')}
-            data-keep-white={activeTab === 'users' ? 'true' : undefined}
-            className="px-4 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            data-keep-white={activeTab === 'users' || pendingUsersCount > 0 ? 'true' : undefined}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-2 ${
+              pendingUsersCount > 0 ? 'shadow-md shadow-orange-500/30' : ''
+            }`}
             style={
-              activeTab === 'users'
+              pendingUsersCount > 0
+                ? { backgroundColor: '#f97316', color: '#ffffff', borderColor: '#fb923c' }
+                : activeTab === 'users'
                 ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
                 : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
             }
           >
             <Users className="w-4 h-4" />
             <span>{isEn ? `Users (${visibleUsers.length})` : `المستخدمون (${visibleUsers.length})`}</span>
+            {pendingUsersCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-black leading-none">
+                {pendingUsersCount}
+              </span>
+            )}
           </button>
         )}
 

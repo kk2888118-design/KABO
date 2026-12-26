@@ -27,6 +27,7 @@ interface SidebarProps {
   canViewSettings?: boolean;
   canTrainAi?: boolean;
   isFounder?: boolean;
+  pendingApprovalCount?: number;
   userAvatar?: string;
   userName?: string;
   lang?: Lang;
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   canViewSettings,
   canTrainAi,
   isFounder,
+  pendingApprovalCount = 0,
   userAvatar,
   userName,
   lang = 'ar',
@@ -197,19 +199,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {(isFounder || canViewSettings || can('settings.view') || can('settings.manage') || can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') || can('system.backup')) && (
             <button
               onClick={() => onSelectView('settings')}
-              data-keep-white={activeView === 'settings' || activeView === 'users' || activeView === 'backup' ? 'true' : undefined}
+              data-keep-white={
+                activeView === 'settings' || activeView === 'users' || activeView === 'backup' || pendingApprovalCount > 0
+                  ? 'true'
+                  : undefined
+              }
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-                activeView === 'settings' || activeView === 'users' || activeView === 'backup'
+                pendingApprovalCount > 0
+                  ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-md shadow-orange-500/30'
+                  : activeView === 'settings' || activeView === 'users' || activeView === 'backup'
                   ? 'text-white shadow-md'
                   : 'hover:bg-slate-800/80 text-slate-300'
               }`}
-              style={activeView === 'settings' || activeView === 'users' || activeView === 'backup' ? { backgroundColor: accentColor, color: accentText } : {}}
+              style={
+                pendingApprovalCount > 0
+                  ? undefined
+                  : activeView === 'settings' || activeView === 'users' || activeView === 'backup'
+                  ? { backgroundColor: accentColor, color: accentText }
+                  : {}
+              }
             >
-              <div className="flex items-center gap-2">
-                <SettingsIcon className="w-4 h-4 text-rose-400" />
-                <span>{t.settings}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <SettingsIcon className={`w-4 h-4 shrink-0 ${pendingApprovalCount > 0 ? 'text-white' : 'text-rose-400'}`} />
+                <span className="truncate">{t.settings}</span>
               </div>
-              <NavChevron className="w-3.5 h-3.5 opacity-60" />
+              <div className="flex items-center gap-1 shrink-0">
+                {pendingApprovalCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-black leading-none">
+                    {pendingApprovalCount}
+                  </span>
+                )}
+                <NavChevron className="w-3.5 h-3.5 opacity-60" />
+              </div>
             </button>
           )}
         </div>
