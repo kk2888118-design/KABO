@@ -267,7 +267,7 @@
     },
     "PlantAppStateRecord": {
       "title": "PlantAppStateRecord",
-      "description": "Compact bounded JSON document syncing remaining shared plant modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs, aiBrain).",
+      "description": "Compact bounded JSON document syncing remaining shared plant modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs, aiBrain, sirenBroadcast).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -338,7 +338,7 @@
     },
     "/plantAppState/{stateId}": {
       "schema": { "$ref": "#/entities/PlantAppStateRecord" },
-      "description": "Synced plant settings and remaining modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs)."
+      "description": "Synced plant settings and remaining modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs, aiBrain, sirenBroadcast)."
     }
   }
 }

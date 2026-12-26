@@ -97,22 +97,30 @@ async function startServer() {
   });
 
   app.post('/api/siren/trigger', (req, res) => {
-    const { message, severity, senderName, senderRole, senderId } = req.body || {};
+    const { id, triggeredAt, message, severity, senderName, senderRole, senderId } = req.body || {};
     const cleanMsg = typeof message === 'string' ? message.trim() : '';
     if (!cleanMsg) {
       return res.status(400).json({ error: 'Message is required' });
     }
     const validSeverity: ServerSirenBroadcast['severity'] =
       severity === 'warning' || severity === 'announcement' ? severity : 'emergency';
+    const cleanId =
+      typeof id === 'string' && /^[a-zA-Z0-9_\-]{6,80}$/.test(id.trim())
+        ? id.trim()
+        : `siren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const cleanTriggeredAt =
+      typeof triggeredAt === 'string' && triggeredAt.trim().length <= 64 && !Number.isNaN(Date.parse(triggeredAt))
+        ? triggeredAt.trim()
+        : new Date().toISOString();
 
     const siren: ServerSirenBroadcast = {
-      id: `siren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: cleanId,
       message: cleanMsg.slice(0, 600),
       severity: validSeverity,
-      senderName: typeof senderName === 'string' && senderName.trim() ? senderName.trim() : 'Plant Manager',
-      senderRole: typeof senderRole === 'string' && senderRole.trim() ? senderRole.trim() : 'manager',
-      senderId: typeof senderId === 'string' ? senderId : '',
-      triggeredAt: new Date().toISOString(),
+      senderName: typeof senderName === 'string' && senderName.trim() ? senderName.trim().slice(0, 120) : 'Plant Manager',
+      senderRole: typeof senderRole === 'string' && senderRole.trim() ? senderRole.trim().slice(0, 64) : 'manager',
+      senderId: typeof senderId === 'string' ? senderId.slice(0, 128) : '',
+      triggeredAt: cleanTriggeredAt,
       active: true,
     };
 

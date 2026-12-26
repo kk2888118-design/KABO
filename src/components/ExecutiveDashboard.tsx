@@ -675,7 +675,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
       </div>
 
       {/* Operational Readiness Strip */}
-      {(openWorkOrdersCount > 0 || overdueMaintenanceCount > 0 || pendingHandoversCount > 0) && (
+      {(openWorkOrdersCount > 0 || (canViewUsers && pendingApprovalCount > 0) || overdueMaintenanceCount > 0 || pendingHandoversCount > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           {openWorkOrdersCount > 0 && (
             <button
@@ -690,6 +690,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <Wrench className="w-3.5 h-3.5" />
               <span>
                 {lang === 'en' ? `${openWorkOrdersCount} Open Work Orders` : `${openWorkOrdersCount} أوامر عمل مفتوحة`}
+              </span>
+            </button>
+          )}
+          {canViewUsers && pendingApprovalCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('users')}
+              className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                isLight
+                  ? 'bg-orange-50 border-orange-300 text-orange-800 hover:bg-orange-100'
+                  : 'bg-orange-500/15 border-orange-500/40 text-orange-300 hover:bg-orange-500/25'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'en'
+                  ? `${pendingApprovalCount} Pending User Approval`
+                  : `${pendingApprovalCount} مستخدم جديد بانتظار الموافقة`}
               </span>
             </button>
           )}

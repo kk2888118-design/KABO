@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   Query,
   QuerySnapshot,
@@ -34,6 +35,7 @@ import {
   PlantAlert,
   RoleDefinition,
   ShiftHandover,
+  SirenBroadcast,
   TableColumn,
   User,
 } from '../types';
@@ -1337,6 +1339,76 @@ export async function pushAppState(stateId: string, value: unknown): Promise<voi
     if (isQuotaError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+export interface SirenCloudPayload {
+  activeSiren: SirenBroadcast | null;
+  history: SirenBroadcast[];
+  updatedAt?: string;
+}
+
+export function subscribeToPlantSiren(
+  onUpdate: (payload: SirenCloudPayload) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !isUserAuthorizedForSync(fbUser)) {
+    return () => undefined;
+  }
+  const docRef = doc(db, 'plantAppState', 'sirenBroadcast');
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate({ activeSiren: null, history: [] });
+        return;
+      }
+      const raw = snap.data()?.payloadJson;
+      if (typeof raw !== 'string' || !raw) {
+        onUpdate({ activeSiren: null, history: [] });
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw) as Partial<SirenCloudPayload>;
+        const activeSiren =
+          parsed?.activeSiren && typeof parsed.activeSiren === 'object' && parsed.activeSiren.id && parsed.activeSiren.active
+            ? parsed.activeSiren
+            : null;
+        const history = Array.isArray(parsed?.history) ? parsed.history.slice(0, 20) : [];
+        onUpdate({ activeSiren, history, updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : undefined });
+      } catch {
+        // Ignore malformed siren JSON
+      }
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function pushPlantSiren(
+  activeSiren: SirenBroadcast | null,
+  history: SirenBroadcast[]
+): Promise<void> {
+  const cleanActive = activeSiren
+    ? {
+        ...activeSiren,
+        message: String(activeSiren.message || '').slice(0, 600),
+        senderName: String(activeSiren.senderName || '').slice(0, 120),
+        senderRole: String(activeSiren.senderRole || '').slice(0, 64),
+      }
+    : null;
+  const cleanHistory = (Array.isArray(history) ? history : []).slice(0, 20).map((item) => ({
+    ...item,
+    message: String(item.message || '').slice(0, 600),
+    senderName: String(item.senderName || '').slice(0, 120),
+    senderRole: String(item.senderRole || '').slice(0, 64),
+  }));
+  await pushAppState('sirenBroadcast', {
+    activeSiren: cleanActive,
+    history: cleanHistory,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 export function getSyncErrorDisplay(err: unknown): string {

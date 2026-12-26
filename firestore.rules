@@ -90,6 +90,20 @@ service cloud.firestore {
       return isAdmin() || !hasActivePlantLink() || plantLinkData().role != 'guest';
     }
 
+    function canBroadcastPlantSiren() {
+      return isAdmin() || (
+        hasActivePlantLink() && isNotGuest() && (
+          plantLinkData().role in ['founder', 'manager', 'dept_head', 'shift_supervisor', 'supervisor'] ||
+          (
+            exists(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)) && (
+              'data.approve' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions ||
+              'settings.manage' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions
+            )
+          )
+        )
+      );
+    }
+
     // ---- Entity Validation Blueprints (no existing()/diff() inside helpers) ----
     function isValidAdmin(data) {
       return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
@@ -621,10 +635,15 @@ service cloud.firestore {
     }
 
     match /plantAppState/{stateId} {
-      allow get: if isValidId(stateId) && (isOwnerResource() || isAdmin() || hasActivePlantLink());
+      allow get: if isValidId(stateId) && (
+        isAdmin() ||
+        hasActivePlantLink() ||
+        (resource != null && isOwnerResource())
+      );
       allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || hasActivePlantLink());
       allow create: if isValidId(stateId) && isVerified() && isNotGuest() && isValidPlantAppState(incoming()) &&
-        incoming().ownerId == request.auth.uid && incoming().id == stateId;
+        incoming().ownerId == request.auth.uid && incoming().id == stateId &&
+        (stateId != 'sirenBroadcast' || canBroadcastPlantSiren());
       allow update: if isValidId(stateId) && isVerified() && isValidPlantAppState(incoming()) &&
         incoming().id == existing().id &&
         (
@@ -632,8 +651,11 @@ service cloud.firestore {
           (
             incoming().ownerId == existing().ownerId &&
             (
-              isOwnerResource() ||
-              (hasActivePlantLink() && isNotGuest() && stateId in ['aiBrain', 'workOrders', 'libraryItems', 'auditLogs'])
+              (stateId == 'sirenBroadcast' && canBroadcastPlantSiren()) ||
+              (stateId != 'sirenBroadcast' && (
+                isOwnerResource() ||
+                (hasActivePlantLink() && isNotGuest() && stateId in ['aiBrain', 'workOrders', 'libraryItems', 'auditLogs'])
+              ))
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'clientUpdatedAt', 'updatedAt'])
           )

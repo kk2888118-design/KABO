@@ -47,6 +47,7 @@ import {
   pushPlantRole,
   pushPlantUser,
   pushOwnProfileUpdate,
+  pushPlantSiren,
   pushReading,
   removeArchivedTable,
   removeCustomTable,
@@ -55,6 +56,7 @@ import {
   removePlantRole,
   removePlantUser,
   resolveAndBindPlantUser,
+  subscribeToPlantSiren,
 } from './services/cloudSync';
 import { sanitizeUserWithHash } from './utils/passwordHash';
 import { evaluateReadingThresholds } from './utils/thresholds';
@@ -1262,6 +1264,48 @@ export default function App() {
         return merged;
       });
     }
+    if (stateMap.sirenBroadcast?.value && typeof stateMap.sirenBroadcast.value === 'object' && !Array.isArray(stateMap.sirenBroadcast.value)) {
+      const sirenState = stateMap.sirenBroadcast.value as { activeSiren?: SirenBroadcast | null; history?: SirenBroadcast[] };
+      if (Array.isArray(sirenState.history)) {
+        setSirenHistory(sirenState.history.slice(0, 30));
+        try {
+          localStorage.setItem('ro_kabo_siren_history', JSON.stringify(sirenState.history.slice(0, 30)));
+        } catch {
+          // ignore
+        }
+      }
+      if (sirenState.activeSiren && sirenState.activeSiren.id && sirenState.activeSiren.active) {
+        const incoming = sirenState.activeSiren;
+        let storedDismissed: string | null = null;
+        try {
+          storedDismissed = localStorage.getItem('ro_kabo_dismissed_siren');
+        } catch {
+          // ignore
+        }
+        setActiveSiren(incoming);
+        try {
+          localStorage.setItem('ro_kabo_active_siren', JSON.stringify(incoming));
+        } catch {
+          // ignore
+        }
+        if (storedDismissed !== incoming.id) {
+          setDismissedSirenId(null);
+          try {
+            localStorage.removeItem('ro_kabo_dismissed_siren');
+          } catch {
+            // ignore
+          }
+        }
+      } else if (sirenState.activeSiren === null) {
+        stopSirenSound();
+        setActiveSiren(null);
+        try {
+          localStorage.removeItem('ro_kabo_active_siren');
+        } catch {
+          // ignore
+        }
+      }
+    }
     if (stateMap.branding?.value && typeof stateMap.branding.value === 'object' && !Array.isArray(stateMap.branding.value)) {
       const remoteBranding = stateMap.branding.value as Partial<BrandingConfig>;
       setBranding((prev) => {
@@ -1441,16 +1485,22 @@ export default function App() {
         }
       }
       if (nextSiren) {
+        let storedDismissed: string | null = null;
         try {
           localStorage.setItem('ro_kabo_active_siren', JSON.stringify(nextSiren));
+          storedDismissed = localStorage.getItem('ro_kabo_dismissed_siren');
         } catch {
           // ignore
         }
-        setDismissedSirenId((prev) => (prev === nextSiren.id ? prev : null));
-        try {
-          localStorage.removeItem('ro_kabo_dismissed_siren');
-        } catch {
-          // ignore
+        if (storedDismissed === nextSiren.id) {
+          setDismissedSirenId(nextSiren.id);
+        } else {
+          setDismissedSirenId((prev) => (prev === nextSiren.id ? prev : null));
+          try {
+            localStorage.removeItem('ro_kabo_dismissed_siren');
+          } catch {
+            // ignore
+          }
         }
       } else {
         try {
@@ -1601,14 +1651,14 @@ export default function App() {
         .then((data) => {
           if (!data || closed) return;
           if (data.activeSiren && data.activeSiren.active) {
-            setActiveSiren((prev) => {
-              if (prev?.id === data.activeSiren.id) return prev;
-              setDismissedSirenId((d) => (d === data.activeSiren.id ? d : null));
-              return data.activeSiren;
-            });
-          }
-          if (Array.isArray(data.history) && data.history.length > 0) {
-            setSirenHistory(data.history);
+            applyTriggered(data.activeSiren, Array.isArray(data.history) ? data.history : undefined);
+          } else {
+            if (Array.isArray(data.history) && data.history.length > 0) {
+              setSirenHistory(data.history);
+            }
+            if (data.activeSiren === null && !auth.currentUser) {
+              applyStopped(Array.isArray(data.history) ? data.history : undefined);
+            }
           }
         })
         .catch(() => undefined);
@@ -1623,6 +1673,66 @@ export default function App() {
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
+
+  // Real-time Firestore siren listener across ALL devices & authenticated members (including guests)
+  useEffect(() => {
+    const activeFb = fbUser;
+    if (!authReady || !activeFb || !isUserAuthorizedForSync(activeFb)) return;
+
+    let firstSnap = true;
+    const unsubscribe = subscribeToPlantSiren(
+      (payload) => {
+        if (Array.isArray(payload.history) && payload.history.length > 0) {
+          setSirenHistory(payload.history);
+          try {
+            localStorage.setItem('ro_kabo_siren_history', JSON.stringify(payload.history.slice(0, 30)));
+          } catch {
+            // ignore
+          }
+        }
+        if (payload.activeSiren && payload.activeSiren.active) {
+          const incoming = payload.activeSiren;
+          let storedDismissed: string | null = null;
+          try {
+            storedDismissed = localStorage.getItem('ro_kabo_dismissed_siren');
+            localStorage.setItem('ro_kabo_active_siren', JSON.stringify(incoming));
+          } catch {
+            // ignore
+          }
+          setActiveSiren((prev) => (prev?.id === incoming.id ? prev : incoming));
+          if (storedDismissed === incoming.id) {
+            setDismissedSirenId(incoming.id);
+          } else {
+            setDismissedSirenId((prev) => (prev === incoming.id ? prev : null));
+            try {
+              localStorage.removeItem('ro_kabo_dismissed_siren');
+            } catch {
+              // ignore
+            }
+          }
+        } else if (!firstSnap || payload.activeSiren === null) {
+          stopSirenSound();
+          setActiveSiren(null);
+          try {
+            localStorage.removeItem('ro_kabo_active_siren');
+          } catch {
+            // ignore
+          }
+        }
+        firstSnap = false;
+      },
+      (err) => {
+        const msg = formatFirestoreErrorMessage(err);
+        if (!/quota|offline/i.test(msg)) {
+          console.warn('Siren cloud listener error:', msg);
+        }
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [authReady, fbUser]);
 
   // Keep currentUser synced with live users state
   const activeUser = users.find((u) => u.id === currentUser.id) || users[0] || currentUser;
@@ -1826,30 +1936,29 @@ export default function App() {
     }
     logAudit('بث سرينة طوارئ', 'system', `[${severity}] ${message.slice(0, 120)}`);
 
-    // Also broadcast to Express SSE backend for all other connected devices (non-blocking fallback)
+    // Broadcast in real time to ALL devices via Firestore (cross-instance, PWA & mobile reliable)
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
+      pushPlantSiren(localSiren, nextHistory).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Cloud siren broadcast failed' : 'فشل بث السرينة عبر السحابة');
+      });
+    }
+
+    // Also broadcast to Express SSE backend with the exact same ID (fallback for local non-cloud sessions)
     try {
-      const res = await fetch('/api/siren/trigger', {
+      await fetch('/api/siren/trigger', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message,
-          severity,
-          senderName: activeUser.name,
-          senderRole: activeUser.role,
-          senderId: activeUser.id,
+          id: localSiren.id,
+          triggeredAt: localSiren.triggeredAt,
+          message: localSiren.message,
+          severity: localSiren.severity,
+          senderName: localSiren.senderName,
+          senderRole: localSiren.senderRole,
+          senderId: localSiren.senderId,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.activeSiren) {
-          setActiveSiren(data.activeSiren);
-          try {
-            localStorage.setItem('ro_kabo_active_siren', JSON.stringify(data.activeSiren));
-          } catch {
-            // ignore
-          }
-        }
-      }
     } catch {
       // Offline / static host fallback already succeeded above!
     }
@@ -1882,6 +1991,13 @@ export default function App() {
       // ignore
     }
     logAudit('إيقاف سرينة الطوارئ', 'system', `تم إيقاف السرينة للجميع بواسطة ${activeUser.name}`);
+
+    const activeFb = auth.currentUser || fbUser;
+    if (activeFb && isUserAuthorizedForSync(activeFb)) {
+      pushPlantSiren(null, updatedHistory).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Cloud siren stop failed' : 'فشل إيقاف السرينة عبر السحابة');
+      });
+    }
 
     try {
       await fetch('/api/siren/stop', {
