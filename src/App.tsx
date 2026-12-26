@@ -1666,8 +1666,8 @@ export default function App() {
   const maskFounderText = (val: string | undefined): string => {
     const s = String(val || '');
     if (canViewFounder || !s) return s;
-    const lower = s.toLowerCase();
-    return founderTokens.some((tok) => lower.includes(tok))
+    const withoutBrand = s.toLowerCase().replace(/ro[\s._-]*kabo/g, '');
+    return founderTokens.some((tok) => withoutBrand.includes(tok))
       ? (lang === 'en' ? 'Plant Management' : 'إدارة المحطة')
       : s;
   };
@@ -1681,9 +1681,12 @@ export default function App() {
     ? auditLogs
     : auditLogs.filter((l) => {
         if (founderIdSet.has(l.actorId)) return false;
-        const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase();
+        const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase().replace(/ro[\s._-]*kabo/g, '');
         return !founderTokens.some((tok) => hay.includes(tok));
       });
+  const displayLibraryItems = canViewFounder
+    ? libraryItems
+    : libraryItems.map((item) => ({ ...item, author: maskFounderText(item.author) }));
   const displayReadings = canViewFounder
     ? visibleReadings
     : visibleReadings.map((r) => ({ ...r, recordedBy: maskFounderText(r.recordedBy) }));
@@ -2697,10 +2700,10 @@ export default function App() {
   const handleUpdateUser = async (updatedUser: User): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
     try {
       const existing = usersRef.current.find((u) => u.id === updatedUser.id);
-      if (existing?.role === 'founder' && !canViewFounder) {
+      if (existing?.role === 'founder' && !isFounderActor) {
         return {
           ok: false,
-          error: lang === 'en' ? 'Not permitted to modify this account.' : 'ليس لديك صلاحية لتعديل هذا الحساب.',
+          error: lang === 'en' ? 'Only the Founder can modify the Founder account.' : 'لا يمكن تعديل حساب المؤسس إلا من قِبل المؤسس فقط.',
         };
       }
       if (updatedUser.role === 'founder' && existing?.role !== 'founder' && !isFounderActor) {
@@ -2803,6 +2806,7 @@ export default function App() {
   const handleToggleUserStatus = (userId: string) => {
     const target = usersRef.current.find((u) => u.id === userId);
     if (!target) return;
+    if (target.role === 'founder' && !isFounderActor) return;
     const nextStatus: 'active' | 'disabled' = target.status === 'disabled' ? 'active' : 'disabled';
     const nextUser: User = { ...target, status: nextStatus };
     const next = usersRef.current.map((u) => (u.id === userId ? nextUser : u));
@@ -2818,6 +2822,7 @@ export default function App() {
 
   const handleDeleteUser = (userId: string) => {
     const target = usersRef.current.find((u) => u.id === userId);
+    if (target?.role === 'founder' && !isFounderActor) return;
     const next = usersRef.current.filter((u) => u.id !== userId);
     persistUsersNow(next);
     setUsers(next);
@@ -2844,6 +2849,7 @@ export default function App() {
     const target = usersRef.current.find((u) => u.id === userId);
     const roleName = roles.find((r) => r.id === roleId)?.name || roleId;
     if (!target) return;
+    if ((target.role === 'founder' || roleId === 'founder') && !isFounderActor) return;
     const isApproving = Boolean(target.pendingApproval && roleId !== 'guest');
     const nextUser: User = {
       ...target,
@@ -2870,6 +2876,9 @@ export default function App() {
     const target = usersRef.current.find((u) => u.id === userId);
     if (!target) {
       return { ok: false, error: lang === 'en' ? 'Account not found.' : 'الحساب غير موجود.' };
+    }
+    if (target.role === 'founder' && !isFounderActor) {
+      return { ok: false, error: lang === 'en' ? 'Only the Founder can reset this password.' : 'لا يمكن إعادة تعيين كلمة مرور المؤسس إلا من قِبل المؤسس فقط.' };
     }
     const finalPassword = newPassword && newPassword.trim() ? newPassword.trim() : '123456';
     try {
@@ -3360,7 +3369,7 @@ export default function App() {
 
           {activeView === 'library' && (
             <PublicLibraryView
-              items={libraryItems}
+              items={displayLibraryItems}
               currentUserName={activeUser.name}
               onAddItem={handleAddLibraryItem}
               onToggleBookmark={handleToggleLibraryBookmark}
@@ -3541,7 +3550,7 @@ export default function App() {
             <ProfileView
               currentUser={activeUser}
               departments={departments}
-              roles={roles}
+              roles={visibleRolesForStaff}
               isCloudConnected={Boolean(fbUser && isUserAuthorizedForSync(fbUser))}
               isCloudAdmin={fbAdmin}
               onUpdateProfile={handleUpdateOwnProfile}
@@ -3620,23 +3629,23 @@ export default function App() {
                 onUpdateUser={handleUpdateUser}
                 onToggleUserStatus={(userId) => {
                   const target = usersRef.current.find((u) => u.id === userId);
-                  if (target?.role === 'founder' && !canViewFounder) return;
+                  if (target?.role === 'founder' && !isFounderActor) return;
                   handleToggleUserStatus(userId);
                 }}
                 onDeleteUser={(userId) => {
                   const target = usersRef.current.find((u) => u.id === userId);
-                  if (target?.role === 'founder' && !canViewFounder) return;
+                  if (target?.role === 'founder' && !isFounderActor) return;
                   handleDeleteUser(userId);
                 }}
                 onAssignRole={(userId, roleId) => {
                   const target = usersRef.current.find((u) => u.id === userId);
-                  if (target?.role === 'founder' && !canViewFounder) return;
+                  if (target?.role === 'founder' && !isFounderActor) return;
                   if (roleId === 'founder' && !isFounderActor) return;
                   handleAssignRole(userId, roleId);
                 }}
                 onResetPassword={(userId, newPwd) => {
                   const target = usersRef.current.find((u) => u.id === userId);
-                  if (target?.role === 'founder' && !canViewFounder) {
+                  if (target?.role === 'founder' && !isFounderActor) {
                     return Promise.resolve({
                       ok: false,
                       error: lang === 'en' ? 'Not permitted.' : 'ليس لديك صلاحية لهذا الإجراء.',
@@ -3648,7 +3657,7 @@ export default function App() {
                 onDeleteRole={handleDeleteRole}
                 onSwitchUser={(u) => {
                   if (u.status === 'disabled') return;
-                  if (u.role === 'founder' && !canViewFounder) return;
+                  if (u.role === 'founder' && !isFounderActor) return;
                   setCurrentUser(u);
                   syncActiveDeptForUser(u);
                   logAudit('تبديل حساب', 'users', `تم التبديل إلى حساب "${u.name}"`);
@@ -3671,6 +3680,7 @@ export default function App() {
                   );
                   const missing = INITIAL_USERS.filter(
                     (d) =>
+                      (isFounderActor || d.role !== 'founder') &&
                       !existingIds.has(d.id) &&
                       !existingEmails.has((d.email || '').toLowerCase())
                   );
@@ -3967,7 +3977,7 @@ export default function App() {
                       key={u.id}
                       type="button"
                       onClick={() => {
-                        if (u.role === 'founder' && !canViewFounder) return;
+                        if (u.role === 'founder' && !isFounderActor) return;
                         setCurrentUser(u);
                         syncActiveDeptForUser(u);
                         setShowUserSwitcherModal(false);

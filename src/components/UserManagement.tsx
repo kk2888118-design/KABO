@@ -522,7 +522,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     if (canViewFounder) return auditLogs;
     return auditLogs.filter((l) => {
       if (founderIdSet.has(l.actorId)) return false;
-      const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase();
+      const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase().replace(/ro[\s._-]*kabo/g, '');
       if (founderTokens.some((tok) => hay.includes(tok))) return false;
       return true;
     });
@@ -587,8 +587,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           </h2>
           <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
             {isEn
-              ? `${activeUsersCount} active • ${disabledUsersCount} disabled • ${roles.length} roles • ${ALL_PERMISSIONS.length} granular permissions`
-              : `${activeUsersCount} نشط • ${disabledUsersCount} معطّل • ${roles.length} أدوار • ${ALL_PERMISSIONS.length} صلاحية دقيقة`}
+              ? `${activeUsersCount} active • ${disabledUsersCount} disabled • ${visibleRoles.length} roles • ${ALL_PERMISSIONS.length} granular permissions`
+              : `${activeUsersCount} نشط • ${disabledUsersCount} معطّل • ${visibleRoles.length} أدوار • ${ALL_PERMISSIONS.length} صلاحية دقيقة`}
           </p>
         </div>
 
@@ -820,8 +820,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             <div className={`flex items-center gap-2 ${isRtl ? 'mr-auto' : 'ml-auto'}`}>
               <span className="text-[11px] font-semibold" style={{ color: mutedCol }}>
                 {isEn
-                  ? `${filteredUsers.length} of ${users.length}`
-                  : `${filteredUsers.length} من ${users.length}`}
+                  ? `${filteredUsers.length} of ${visibleUsers.length}`
+                  : `${filteredUsers.length} من ${visibleUsers.length}`}
               </span>
               {canUsersCreate && missingDefaultUsersCount > 0 && onRestoreDefaultUsers && (
                 <button
@@ -862,6 +862,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               const isMe = currentUser.id === u.id;
               const isDisabled = u.status === 'disabled';
               const isPendingGuest = Boolean(u.pendingApproval && u.role === 'guest' && !isDisabled);
+              const canModifyTarget = u.role !== 'founder' || isFounderActor;
               const roleColor = roleDef?.color || accentColor;
 
               return (
@@ -987,7 +988,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         </div>
                       )}
 
-                      {canUsersAssignRole && !isMe && !isPendingGuest && (
+                      {canUsersAssignRole && canModifyTarget && !isMe && !isPendingGuest && (
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] shrink-0">{isEn ? 'Role:' : 'تغيير الدور:'}</span>
                           <select
@@ -1096,6 +1097,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   </div>
 
                   {/* Action Buttons gated by real permissions */}
+                  {canModifyTarget ? (
                   <div className="space-y-2 pt-2 border-t" style={{ borderColor: borderCol }}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {canUsersEdit && (
@@ -1193,6 +1195,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       </button>
                     )}
                   </div>
+                  ) : (
+                    <div className="pt-2 border-t flex items-center justify-center gap-1.5 text-[10px] font-bold text-amber-500" style={{ borderColor: borderCol }}>
+                      <Lock className="w-3 h-3" />
+                      <span>{isEn ? 'Read-only (Founder account)' : 'للعرض فقط — حساب المؤسس'}</span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -2325,7 +2333,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               <div className="space-y-3">
                 {PERMISSION_GROUPS.map((grp) => {
                   const grpKeys = grp.items.map((it) => it.key);
-                  const allChecked = grpKeys.every((k) => rPerms.includes(k));
+                  const mutableGrpKeys = isFounderActor ? grpKeys : grpKeys.filter((k) => k !== 'founder.view');
+                  const allChecked = mutableGrpKeys.length > 0 && mutableGrpKeys.every((k) => rPerms.includes(k));
                   return (
                     <div
                       key={grp.id}
