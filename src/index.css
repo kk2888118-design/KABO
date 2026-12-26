@@ -12,10 +12,26 @@
   --app-accent-text: #ffffff;
 }
 
+/* Mobile-proportioned root scale (~15% tighter spacing/type globally) */
+html {
+  font-size: 13.5px;
+  overflow-x: hidden;
+  max-width: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 390px) {
+  html {
+    font-size: 12.75px;
+  }
+}
+
 /* Smooth theme transitions across the whole app */
 body {
   background-color: var(--app-bg);
   color: var(--app-text);
+  overflow-x: hidden;
+  max-width: 100%;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 

@@ -26,6 +26,9 @@ interface LoginViewProps {
   onToggleLang: () => void;
   onLoginSuccess: (user: User, rememberMe: boolean) => void;
   onRequestPasswordReset: (userId: string) => void;
+  onGoogleLogin?: () => Promise<void>;
+  cloudError?: string | null;
+  cloudLoading?: boolean;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -36,6 +39,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onToggleLang,
   onLoginSuccess,
   onRequestPasswordReset,
+  onGoogleLogin,
+  cloudError,
+  cloudLoading = false,
 }) => {
   const t = TEXTS[lang];
   const isRtl = lang === 'ar';
@@ -173,21 +179,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden font-['Cairo'] transition-colors duration-300"
+      className="min-h-screen w-full flex flex-col items-center justify-center p-3 relative overflow-hidden font-['Cairo'] transition-colors duration-300"
       style={{ backgroundColor: activeTheme.bg, color: activeTheme.text }}
     >
       {/* Subtle decorative ambient glow derived from active theme accent */}
       <div
-        className="pointer-events-none absolute -top-32 -start-32 w-80 h-80 rounded-full blur-3xl opacity-20"
+        className="pointer-events-none absolute -top-32 -start-32 w-64 h-64 rounded-full blur-3xl opacity-20"
         style={{ backgroundColor: activeTheme.accent }}
       />
       <div
-        className="pointer-events-none absolute -bottom-32 -end-32 w-96 h-96 rounded-full blur-3xl opacity-15"
+        className="pointer-events-none absolute -bottom-32 -end-32 w-72 h-72 rounded-full blur-3xl opacity-15"
         style={{ backgroundColor: activeTheme.accent }}
       />
 
       {/* Ultra-compact AR/EN language toggle icon */}
-      <div className={`fixed top-3.5 ${isRtl ? 'left-3.5' : 'right-3.5'} z-20`}>
+      <div className={`fixed top-3 ${isRtl ? 'left-3' : 'right-3'} z-20`}>
         <LanguageToggle
           lang={lang}
           onToggle={onToggleLang}
@@ -197,17 +203,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
       {/* Main Login Card */}
       <main
-        className="w-full max-w-md relative z-10 rounded-2xl border p-6 sm:p-8 shadow-2xl transition-all duration-300"
+        className="w-full max-w-[375px] relative z-10 rounded-2xl border p-4 sm:p-5 shadow-2xl transition-all duration-300"
         style={{
           backgroundColor: activeTheme.card,
           borderColor: `${activeTheme.accent}44`,
         }}
       >
         {/* Logo & Brand Header */}
-        <div className="flex flex-col items-center text-center mb-6">
+        <div className="flex flex-col items-center text-center mb-4">
           {logoSrc ? (
             <div
-              className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border p-2 flex items-center justify-center mb-3 shadow-lg overflow-hidden"
+              className="w-20 h-20 rounded-2xl border p-1.5 flex items-center justify-center mb-2.5 shadow-lg overflow-hidden"
               style={{
                 backgroundColor: activeTheme.cardAlt,
                 borderColor: `${activeTheme.accent}44`,
@@ -222,36 +228,36 @@ export const LoginView: React.FC<LoginViewProps> = ({
           ) : (
             <div
               data-keep-white="true"
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center mb-3 shadow-lg"
+              className="w-14 h-14 rounded-2xl flex items-center justify-center mb-2.5 shadow-lg"
               style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
             >
-              <Droplets className="w-9 h-9 sm:w-10 sm:h-10" />
+              <Droplets className="w-8 h-8" />
             </div>
           )}
 
           <h1
-            className="text-xl sm:text-2xl font-black tracking-wide"
+            className="text-lg font-black tracking-wide"
             style={{ color: activeTheme.accent }}
           >
             RO. KABO
           </h1>
-          <p className="text-xs mt-1" style={{ color: activeTheme.muted }}>
+          <p className="text-[11px] mt-0.5" style={{ color: activeTheme.muted }}>
             {t.loginSubtitle}
           </p>
         </div>
 
         {mode === 'login' ? (
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
+          <form onSubmit={handleLoginSubmit} className="space-y-3">
             <div className="text-center pb-1">
               <h2 className="text-base font-bold" style={{ color: activeTheme.text }}>
                 {t.loginTitle}
               </h2>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-950/40 text-rose-200 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{error}</span>
+            {(error || cloudError) && (
+              <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-950/40 text-rose-200 text-xs flex items-start gap-2 break-words">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <span>{cloudError || error}</span>
               </div>
             )}
 
@@ -369,7 +375,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {/* Login Submit Button */}
             <button
               type="submit"
-              disabled={checking}
+              disabled={checking || cloudLoading}
               data-keep-white="true"
               className="btn-accent w-full py-2.5 rounded-xl font-bold text-sm shadow-lg transition hover:opacity-95 active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60"
               style={{
@@ -380,6 +386,30 @@ export const LoginView: React.FC<LoginViewProps> = ({
               {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
               <span>{t.loginBtn}</span>
             </button>
+
+            {onGoogleLogin && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={checking || cloudLoading}
+                  onClick={() => void onGoogleLogin()}
+                  className="w-full py-2.5 rounded-xl border font-bold text-xs shadow-sm transition hover:opacity-90 active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60"
+                  style={{
+                    backgroundColor: activeTheme.cardAlt,
+                    borderColor: `${activeTheme.accent}55`,
+                    color: activeTheme.text,
+                  }}
+                >
+                  {cloudLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" style={{ color: activeTheme.accent }} />}
+                  <span>{lang === 'en' ? 'Sign in with Google (Cloud Sync)' : 'تسجيل الدخول بحساب Google (السحابة)'}</span>
+                </button>
+                <p className="text-[10px] text-center leading-relaxed" style={{ color: activeTheme.muted }}>
+                  {lang === 'en'
+                    ? 'New Google accounts receive read-only Guest access until approved and assigned a role by the administrator.'
+                    : 'الحسابات الجديدة عبر Google تدخل بصلاحية ضيف (قراءة فقط) حتى يوافق المسؤول ويعيّن لها دوراً.'}
+                </p>
+              </div>
+            )}
           </form>
         ) : (
           <form onSubmit={handleForgotSubmit} className="space-y-4">

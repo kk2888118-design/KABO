@@ -130,6 +130,36 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const canRolesManage = can('roles.manage');
   const canLogsView = can('logs.view');
   const canDeptsManage = can('departments.manage');
+  const isFounderActor = currentUser.role === 'founder';
+  const canViewFounder = isFounderActor || can('founder.view');
+
+  const visibleUsers = useMemo(
+    () => (canViewFounder ? users : users.filter((u) => u.role !== 'founder')),
+    [users, canViewFounder]
+  );
+  const visibleRoles = useMemo(
+    () => (canViewFounder ? roles : roles.filter((r) => r.id !== 'founder')),
+    [roles, canViewFounder]
+  );
+  const assignableRoles = useMemo(
+    () => (isFounderActor ? visibleRoles : visibleRoles.filter((r) => r.id !== 'founder')),
+    [isFounderActor, visibleRoles]
+  );
+  const founderIdSet = useMemo(
+    () => new Set(users.filter((u) => u.role === 'founder').map((u) => u.id)),
+    [users]
+  );
+  const founderTokens = useMemo(() => {
+    const out: string[] = [];
+    users
+      .filter((u) => u.role === 'founder')
+      .forEach((u) => {
+        [u.name, u.email, u.username]
+          .filter((v): v is string => typeof v === 'string' && v.trim().length >= 3)
+          .forEach((v) => out.push(v.trim().toLowerCase()));
+      });
+    return Array.from(new Set(out));
+  }, [users]);
 
   const initialTab: 'users' | 'roles' | 'logs' | 'departments' = canUsersView
     ? 'users'
@@ -156,7 +186,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending' | 'disabled'>('all');
+  const [approvalRoleDrafts, setApprovalRoleDrafts] = useState<Record<string, string>>({});
   const [logSearch, setLogSearch] = useState('');
   const [logCategory, setLogCategory] = useState<string>('all');
 
@@ -397,6 +428,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   };
 
   const openEditRole = (role: RoleDefinition) => {
+    if (role.id === 'founder' && !isFounderActor) return;
     setEditingRole(role);
     setRName(role.name);
     setRDesc(role.description);
@@ -406,26 +438,36 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   };
 
   const toggleRolePerm = (key: PermissionKey) => {
+    if (key === 'founder.view' && !isFounderActor) return;
     setRPerms((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
 
   const toggleGroupPerms = (keys: PermissionKey[]) => {
-    const allChecked = keys.every((k) => rPerms.includes(k));
+    const mutableKeys = isFounderActor ? keys : keys.filter((k) => k !== 'founder.view');
+    if (mutableKeys.length === 0) return;
+    const allChecked = mutableKeys.every((k) => rPerms.includes(k));
     if (allChecked) {
-      setRPerms((prev) => prev.filter((k) => !keys.includes(k)));
+      setRPerms((prev) => prev.filter((k) => !mutableKeys.includes(k)));
     } else {
-      setRPerms((prev) => Array.from(new Set([...prev, ...keys])));
+      setRPerms((prev) => Array.from(new Set([...prev, ...mutableKeys])));
     }
   };
 
   const handleSaveRoleForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!rName.trim()) return;
+    if (editingRole?.id === 'founder' && !isFounderActor) return;
+    let finalPerms = [...rPerms];
+    if (!isFounderActor) {
+      const hadFounderView = Boolean(editingRole?.permissions.includes('founder.view'));
+      finalPerms = finalPerms.filter((p) => p !== 'founder.view');
+      if (hadFounderView) finalPerms.push('founder.view');
+    }
     const savedRole: RoleDefinition = {
       id: editingRole?.id || `role_${Date.now().toString().slice(-6)}`,
       name: rName.trim(),
       description: rDesc.trim() || (isEn ? 'Custom plant role' : 'دور مخصص داخل المحطة'),
-      permissions: rPerms,
+      permissions: finalPerms,
       isSystem: editingRole?.isSystem,
       color: rColor,
     };
@@ -445,7 +487,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    return users.filter((u) => {
+    return visibleUsers.filter((u) => {
       const st = u.status || 'active';
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
       if (deptFilter !== 'all') {
@@ -461,7 +503,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           if (!matchesPrimary && !matchesAllowed) return false;
         }
       }
-      if (statusFilter !== 'all' && st !== statusFilter) return false;
+      if (statusFilter === 'pending' && !(u.pendingApproval && u.role === 'guest')) return false;
+      if ((statusFilter === 'active' || statusFilter === 'disabled') && st !== statusFilter) return false;
       if (q) {
         const deptName = u.departmentId ? deptMap.get(u.departmentId) || '' : '';
         const allowedNames = (u.allowedDepartmentIds || [])
@@ -473,11 +516,21 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       }
       return true;
     });
-  }, [users, userSearch, roleFilter, deptFilter, statusFilter, deptMap]);
+  }, [visibleUsers, userSearch, roleFilter, deptFilter, statusFilter, deptMap]);
+
+  const visibleLogs = useMemo(() => {
+    if (canViewFounder) return auditLogs;
+    return auditLogs.filter((l) => {
+      if (founderIdSet.has(l.actorId)) return false;
+      const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase();
+      if (founderTokens.some((tok) => hay.includes(tok))) return false;
+      return true;
+    });
+  }, [auditLogs, canViewFounder, founderIdSet, founderTokens]);
 
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
-    return auditLogs.filter((l) => {
+    return visibleLogs.filter((l) => {
       if (logCategory !== 'all' && l.category !== logCategory) return false;
       if (q) {
         const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase();
@@ -485,10 +538,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       }
       return true;
     });
-  }, [auditLogs, logSearch, logCategory]);
+  }, [visibleLogs, logSearch, logCategory]);
 
-  const activeUsersCount = users.filter((u) => (u.status || 'active') === 'active').length;
-  const disabledUsersCount = users.length - activeUsersCount;
+  const activeUsersCount = visibleUsers.filter((u) => (u.status || 'active') === 'active').length;
+  const disabledUsersCount = visibleUsers.length - activeUsersCount;
+  const pendingUsersCount = visibleUsers.filter((u) => Boolean(u.pendingApproval && u.role === 'guest')).length;
 
   const categoryLabels: Record<string, string> = isEn
     ? {
@@ -602,7 +656,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             }
           >
             <Users className="w-4 h-4" />
-            <span>{isEn ? `Users (${users.length})` : `المستخدمون (${users.length})`}</span>
+            <span>{isEn ? `Users (${visibleUsers.length})` : `المستخدمون (${visibleUsers.length})`}</span>
           </button>
         )}
 
@@ -618,7 +672,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             }
           >
             <Shield className="w-4 h-4" />
-            <span>{isEn ? `Roles & Permissions (${roles.length})` : `الأدوار والصلاحيات (${roles.length})`}</span>
+            <span>{isEn ? `Roles & Permissions (${visibleRoles.length})` : `الأدوار والصلاحيات (${visibleRoles.length})`}</span>
           </button>
         )}
 
@@ -654,7 +708,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             }
           >
             <History className="w-4 h-4" />
-            <span>{isEn ? `Audit Log (${auditLogs.length})` : `سجل النشاطات (${auditLogs.length})`}</span>
+            <span>{isEn ? `Audit Log (${visibleLogs.length})` : `سجل النشاطات (${visibleLogs.length})`}</span>
           </button>
         )}
       </div>
@@ -680,6 +734,27 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       {/* TAB 1: USERS */}
       {activeTab === 'users' && canUsersView && (
         <div className="space-y-4">
+          {pendingUsersCount > 0 && (
+            <div className="p-3.5 rounded-2xl border border-amber-500/50 bg-amber-950/40 text-amber-100 flex flex-wrap items-center justify-between gap-2.5 shadow-lg">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-xs font-bold">
+                  {isEn
+                    ? `${pendingUsersCount} Google guest account(s) awaiting approval & role assignment.`
+                    : `يوجد ${pendingUsersCount} حساب ضيف جديد عبر Google بانتظار موافقتك وتعيين الدور.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}
+                className="px-3 py-1 rounded-xl border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 text-[11px] font-bold transition"
+              >
+                {statusFilter === 'pending'
+                  ? (isEn ? 'Show All' : 'عرض الكل')
+                  : (isEn ? 'Review Pending' : 'عرض الطلبات')}
+              </button>
+            </div>
+          )}
           <div
             className="p-3.5 rounded-2xl border flex flex-wrap items-center gap-2.5"
             style={{ backgroundColor: cardBg, borderColor: borderCol }}
@@ -706,7 +781,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
             >
               <option value="all">{isEn ? 'All Roles' : 'كل الأدوار'}</option>
-              {roles.map((r) => (
+              {visibleRoles.map((r) => (
                 <option key={r.id} value={r.id}>
                   {roleLabel(r).name}
                 </option>
@@ -730,12 +805,15 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'pending' | 'disabled')}
               className="rounded-xl px-3 py-1.5 text-xs border focus:outline-none"
               style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
             >
               <option value="all">{isEn ? 'All Statuses' : 'كل الحالات'}</option>
               <option value="active">{isEn ? 'Active only' : 'نشط فقط'}</option>
+              <option value="pending">
+                {isEn ? `Pending Approval (${pendingUsersCount})` : `بانتظار الموافقة (${pendingUsersCount})`}
+              </option>
               <option value="disabled">{isEn ? 'Disabled / Blocked' : 'معطّل / محظور'}</option>
             </select>
 
@@ -783,6 +861,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               const roleDisplay = roleDef ? roleLabel(roleDef) : { name: u.role, description: '' };
               const isMe = currentUser.id === u.id;
               const isDisabled = u.status === 'disabled';
+              const isPendingGuest = Boolean(u.pendingApproval && u.role === 'guest' && !isDisabled);
               const roleColor = roleDef?.color || accentColor;
 
               return (
@@ -791,7 +870,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   className="border p-4 rounded-2xl shadow-lg flex flex-col justify-between gap-3 transition"
                   style={{
                     backgroundColor: cardBg,
-                    borderColor: isMe ? accentColor : isDisabled ? '#ef444466' : borderCol,
+                    borderColor: isMe ? accentColor : isDisabled ? '#ef444466' : isPendingGuest ? '#f59e0b88' : borderCol,
                     opacity: isDisabled ? 0.78 : 1,
                   }}
                 >
@@ -800,10 +879,19 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
                           data-keep-white="true"
-                          className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-base shadow shrink-0"
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-base shadow shrink-0 overflow-hidden"
                           style={{ backgroundColor: isDisabled ? '#64748b' : roleColor }}
                         >
-                          {u.name.charAt(0)}
+                          {u.avatar ? (
+                            <img
+                              src={u.avatar}
+                              alt={u.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            u.name.charAt(0)
+                          )}
                         </div>
                         <div className="min-w-0">
                           <h3 className="font-bold text-sm flex items-center gap-1.5 truncate" style={{ color: textCol }}>
@@ -826,10 +914,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         className={`text-[9px] px-2 py-0.5 rounded-full border font-bold shrink-0 ${
                           isDisabled
                             ? 'bg-rose-500/15 text-rose-500 border-rose-500/40'
+                            : isPendingGuest
+                            ? 'bg-amber-500/15 text-amber-500 border-amber-500/40'
                             : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/40'
                         }`}
                       >
-                        {isDisabled ? (isEn ? 'Disabled' : 'معطّل') : isEn ? 'Active' : 'نشط'}
+                        {isDisabled
+                          ? (isEn ? 'Disabled' : 'معطّل')
+                          : isPendingGuest
+                          ? (isEn ? 'Pending' : 'بانتظار الموافقة')
+                          : isEn ? 'Active' : 'نشط'}
                       </span>
                     </div>
 
@@ -850,7 +944,50 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         </span>
                       </div>
 
-                      {canUsersAssignRole && !isMe && (
+                      {canUsersAssignRole && !isMe && isPendingGuest && (
+                        <div className="p-2 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-1.5">
+                          <div className="text-[10px] font-bold text-amber-500">
+                            {isEn ? 'Approve & assign role:' : 'موافقة وتعيين الدور:'}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={approvalRoleDrafts[u.id] || 'operator'}
+                              onChange={(e) =>
+                                setApprovalRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))
+                              }
+                              className="flex-1 rounded-lg px-2 py-1 text-[10px] border focus:outline-none"
+                              style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                            >
+                              {assignableRoles
+                                .filter((r) => r.id !== 'guest')
+                                .map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {roleLabel(r).name}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetRole = approvalRoleDrafts[u.id] || 'operator';
+                                onAssignRole(u.id, targetRole);
+                                flash(
+                                  'success',
+                                  isEn
+                                    ? `Approved "${u.name}" and assigned role.`
+                                    : `تمت الموافقة على "${u.name}" وتعيين دوره بنجاح. يُفضّل تحديد الأقسام من (تعديل).`
+                                );
+                              }}
+                              data-keep-white="true"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold shrink-0"
+                            >
+                              {isEn ? 'Approve' : 'موافقة'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {canUsersAssignRole && !isMe && !isPendingGuest && (
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] shrink-0">{isEn ? 'Role:' : 'تغيير الدور:'}</span>
                           <select
@@ -862,7 +999,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                             className="flex-1 rounded-lg px-2 py-1 text-[10px] border focus:outline-none"
                             style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
                           >
-                            {roles.map((r) => (
+                            {assignableRoles.map((r) => (
                               <option key={r.id} value={r.id}>
                                 {roleLabel(r).name}
                               </option>
@@ -1067,8 +1204,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       {activeTab === 'roles' && canRolesView && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {roles.map((role) => {
-              const userCount = users.filter((u) => u.role === role.id).length;
+            {visibleRoles.map((role) => {
+              const userCount = visibleUsers.filter((u) => u.role === role.id).length;
               const roleColor = role.color || accentColor;
               const rd = roleLabel(role);
               return (
@@ -1105,7 +1242,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       </p>
                     </div>
 
-                    {canRolesManage && (
+                    {canRolesManage && (role.id !== 'founder' || isFounderActor) && (
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           onClick={() => openEditRole(role)}
@@ -1786,7 +1923,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     className="w-full rounded-xl px-3 py-2 text-xs border focus:outline-none disabled:opacity-50"
                     style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
                   >
-                    {roles.map((r) => (
+                    {assignableRoles.map((r) => (
                       <option key={r.id} value={r.id}>
                         {roleLabel(r).name}
                       </option>
@@ -2213,24 +2350,35 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         {grp.items.map((item) => {
                           const checked = rPerms.includes(item.key);
                           const pInfo = getPermDisplayInfo(item.key, item.label, item.description, lang);
+                          const isFounderOnlyPerm = item.key === 'founder.view';
+                          const isLockedPerm = isFounderOnlyPerm && !isFounderActor;
                           return (
                             <label
                               key={item.key}
-                              className="flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition"
+                              className={`flex items-start gap-2 p-2.5 rounded-lg border transition ${
+                                isLockedPerm ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                              }`}
                               style={{
                                 backgroundColor: checked ? `${accentColor}15` : cardBg,
-                                borderColor: checked ? accentColor : borderCol,
+                                borderColor: isFounderOnlyPerm ? '#f59e0b88' : checked ? accentColor : borderCol,
                               }}
                             >
                               <input
                                 type="checkbox"
                                 checked={checked}
+                                disabled={isLockedPerm}
                                 onChange={() => toggleRolePerm(item.key)}
-                                className="mt-0.5 accent-cyan-500"
+                                className="mt-0.5 accent-cyan-500 disabled:opacity-50"
                               />
                               <div className="min-w-0">
-                                <div className="text-[11px] font-bold" style={{ color: textCol }}>
-                                  {pInfo.label}
+                                <div className="text-[11px] font-bold flex flex-wrap items-center gap-1.5" style={{ color: textCol }}>
+                                  <span>{pInfo.label}</span>
+                                  {isFounderOnlyPerm && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded-full border border-amber-500/50 bg-amber-500/15 text-amber-500 font-bold shrink-0">
+                                      <Lock className="w-2.5 h-2.5" />
+                                      <span>{isEn ? 'Founder only' : 'يمنحها المؤسس فقط'}</span>
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[10px]" style={{ color: mutedCol }}>
                                   {pInfo.description}

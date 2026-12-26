@@ -158,66 +158,301 @@ async function startServer() {
     res.json({ ok: true, launcherId: globalLauncherId });
   });
 
-  // API: AI Meter Image Analysis
+  // API: AI Meter Image Analysis (Schema-aware extraction + automatic fault detection)
   app.post('/api/gemini/analyze-image', async (req, res) => {
     try {
-      const { image, department, meterType } = req.body;
-      if (!image) {
+      const {
+        image,
+        department,
+        departmentId,
+        meterType,
+        unitCount,
+        selectedUnit,
+        tableTitle,
+        tableFields,
+        thresholds,
+        aiKnowledgeContext,
+        lang,
+      } = req.body || {};
+
+      if (!image || typeof image !== 'string') {
         return res.status(400).json({ error: 'No image provided' });
       }
 
-      // Extract base64 payload
-      const base64Data = image.replace(/^data:image\/\w+;base64,/, '');
-      const mimeTypeMatch = image.match(/^data:(image\/\w+);base64,/);
-      const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : 'image/jpeg';
+      // Extract base64 payload and MIME type cleanly (supports jpeg, png, webp, heic, etc.)
+      const dataUrlMatch = image.match(/^data:([^;]+);base64,(.+)$/s);
+      const mimeType = dataUrlMatch?.[1]?.trim() || 'image/jpeg';
+      const base64Data = (dataUrlMatch?.[2] || image.replace(/^data:[^;]+;base64,/, '')).trim();
 
-      const prompt = `You are an expert water desalination plant engineer analyzing an instrument gauge, meter, or control panel for department: "${department || 'General'}" and meter type "${meterType || 'General'}".
-Examine the image carefully and extract all visible digital or analog meter readings (such as Pressure in bar/psi, Flow rate in m3/h, TDS in ppm, pH, Temperature in °C, Power in kW, Recovery rate %, etc.).
-Return a strict JSON object with:
-{
-  "readings": {
-    "pressure": number or null,
-    "flow": number or null,
-    "tds": number or null,
-    "ph": number or null,
-    "temperature": number or null,
-    "power": number or null,
-    "recovery": number or null,
-    "customMetricName": string,
-    "customMetricValue": number or null
-  },
-  "status": "normal" | "warning" | "critical",
-  "notes": "Detailed engineering observation in Arabic about the gauge status, anomalies, or maintenance needs.",
-  "recommendations": "Actionable recommendation in Arabic."
-}
-Only output valid JSON.`;
+      if (!base64Data) {
+        return res.status(400).json({ error: 'Invalid image payload' });
+      }
 
-      const response = await getAiClient().models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  data: base64Data,
-                  mimeType: mimeType,
-                },
+      const targetLang = lang === 'en' ? 'en' : 'ar';
+      const safeFields = Array.isArray(tableFields)
+        ? tableFields
+            .filter((f: any) => f && typeof f.key === 'string' && typeof f.label === 'string')
+            .slice(0, 60)
+            .map((f: any) => ({
+              key: f.key,
+              label: f.label,
+              unit: typeof f.unit === 'string' ? f.unit : '',
+              type: f.type === 'text' ? 'text' : 'number',
+              min: typeof f.min === 'number' ? f.min : undefined,
+              max: typeof f.max === 'number' ? f.max : undefined,
+            }))
+        : [];
+
+      const analyzeSchema = {
+        type: 'object',
+        properties: {
+          detectedUnitIndex: { type: 'integer' },
+          detectedMeters: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                value: { type: 'string' },
+                numericValue: { type: 'number' },
+                hasNumericValue: { type: 'boolean' },
+                unit: { type: 'string' },
+                matchedFieldKey: { type: 'string' },
+                confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+                status: { type: 'string', enum: ['normal', 'warning', 'critical'] },
+                reason: { type: 'string' },
               },
-            ],
+              required: [
+                'label',
+                'value',
+                'hasNumericValue',
+                'unit',
+                'matchedFieldKey',
+                'confidence',
+                'status',
+                'reason',
+              ],
+            },
           },
+          mappedFields: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                fieldKey: { type: 'string' },
+                value: { type: 'string' },
+                numericValue: { type: 'number' },
+                hasNumericValue: { type: 'boolean' },
+                unit: { type: 'string' },
+              },
+              required: ['fieldKey', 'value', 'hasNumericValue', 'unit'],
+            },
+          },
+          standardReadings: {
+            type: 'object',
+            properties: {
+              pressure: { type: 'string' },
+              flow: { type: 'string' },
+              tds: { type: 'string' },
+              ph: { type: 'string' },
+              temperature: { type: 'string' },
+              power: { type: 'string' },
+              recovery: { type: 'string' },
+            },
+            required: ['pressure', 'flow', 'tds', 'ph', 'temperature', 'power', 'recovery'],
+          },
+          status: { type: 'string', enum: ['normal', 'warning', 'critical'] },
+          faults: { type: 'array', items: { type: 'string' } },
+          recommendedWorkOrderTitle: { type: 'string' },
+          notes: { type: 'string' },
+          recommendations: { type: 'string' },
+        },
+        required: [
+          'detectedUnitIndex',
+          'detectedMeters',
+          'mappedFields',
+          'standardReadings',
+          'status',
+          'faults',
+          'recommendedWorkOrderTitle',
+          'notes',
+          'recommendations',
         ],
-      });
+      };
 
-      const responseText = response.text || '{}';
-      // Clean markdown code blocks if any
-      const cleanedJson = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
-      const parsed = JSON.parse(cleanedJson);
-      res.json(parsed);
+      const trainedRulesText = Array.isArray(aiKnowledgeContext?.learnedRules) && aiKnowledgeContext.learnedRules.length > 0
+        ? aiKnowledgeContext.learnedRules
+            .slice(0, 20)
+            .map((r: any) => `- [${r.category || 'rule'}] ${r.title}: ${r.rule}`)
+            .join('\n')
+        : 'None';
+
+      const trainedScreensText = Array.isArray(aiKnowledgeContext?.controlScreenProfiles) && aiKnowledgeContext.controlScreenProfiles.length > 0
+        ? JSON.stringify(aiKnowledgeContext.controlScreenProfiles.slice(0, 8))
+        : 'None';
+
+      const systemInstruction = `You are the senior instrumentation & reliability engineer for the RO. KABO seawater/brackish desalination plant.
+Your task is to inspect photos of analog gauges, digital transmitters, flowmeters, chemical dosing pumps, electrical panels, or PLC/HMI screens, accurately extract EVERY visible reading, map values to the provided department table fields, and immediately detect ANY faults, errors, alarms, physical damage, or out-of-range conditions.
+
+Rules:
+1. NEVER invent or guess numbers you cannot read. If a gauge/display is blurry, blank, or unpowered, flag it clearly in "faults" and omit uncertain values or mark confidence "low".
+2. Carefully read dial needles (watch units: bar vs psi vs MPa, m3/h vs L/min, ppm vs uS/cm) and HMI/PLC screen tags. Always verify decimal dots on 7-segment displays and distinguish Setpoint (SV) vs actual Process Value (PV).
+3. Map every extracted value to the best matching item from "tableFields" using its exact "fieldKey" in BOTH "mappedFields" and "detectedMeters[].matchedFieldKey" (use "" if no field in tableFields fits).
+4. In "standardReadings", put clean numeric strings (e.g. "58.4") for any detected main metrics, or "" if not shown in the image.
+5. Check carefully for faults/anomalies:
+   - Out-of-range values compared to "tableFields[].min/max" or plant "thresholds".
+   - Red alarm banners, warning lamps, tripped breakers, VFD fault codes (e.g. E04, OC, OV, OL, TRIP), broken glass, stuck needle, cavitation/vibration signs, water/chemical leaks, zero flow with pump running, high differential pressure (DP).
+   - List every fault concisely in "faults" (${targetLang === 'en' ? 'in English' : 'in Arabic'}) and set "status" to "critical" for alarms/trips/severe hazards or "warning" for borderline anomalies.
+6. If the equipment label in the photo indicates a specific unit/train/pump number between 1 and ${Number(unitCount) || 1}, set "detectedUnitIndex" to that integer; otherwise set 0.
+7. Strictly apply the operator-taught Control Screen Profiles and Plant Calibration Rules provided below if they match the screen/gauge in the photo!
+8. Write "notes", "recommendations", "faults", and "recommendedWorkOrderTitle" clearly in ${targetLang === 'en' ? 'English' : 'Arabic'}.
+
+Learned Plant Rules & Calibrations:
+${trainedRulesText}
+
+Learned Control Screen / Panel Profiles:
+${trainedScreensText}`;
+
+      const contextPayload = {
+        department: department || 'General',
+        departmentId: departmentId || '',
+        meterType: meterType || 'Gauge / Meter',
+        unitCount: Number(unitCount) || 1,
+        selectedUnit: selectedUnit ?? null,
+        tableTitle: tableTitle || '',
+        tableFields: safeFields,
+        thresholds: thresholds || {},
+      };
+
+      const userText = `Analyze this desalination plant meter/equipment/screen photo and extract all readings for the active department table.\nContext JSON:\n${JSON.stringify(contextPayload)}`;
+
+      const ai = getAiClient();
+      const extractTextFromInteraction = (interaction: any) => {
+        if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+          return interaction.output_text;
+        }
+        let textOut = '';
+        const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+        for (const step of steps) {
+          if (step?.type === 'model_output') {
+            const parts = Array.isArray(step?.content) ? step.content : [];
+            for (const part of parts) {
+              if (part?.type === 'text' && typeof part.text === 'string') {
+                textOut += part.text;
+              }
+            }
+          }
+        }
+        if (!textOut && Array.isArray(interaction?.outputs)) {
+          for (const out of interaction.outputs) {
+            if (out?.type === 'text' && typeof out.text === 'string') {
+              textOut += out.text;
+            }
+          }
+        }
+        return textOut;
+      };
+
+      const parseStrictJson = (rawText: string) => {
+        let cleaned = (rawText || '{}')
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+        }
+        return JSON.parse(cleaned);
+      };
+
+      let parsed: any = null;
+      let lastErr: any = null;
+
+      for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium']) {
+        try {
+          const interaction = await (ai.interactions as any).create({
+            model: modelName,
+            input: [
+              { type: 'image', mime_type: mimeType, data: base64Data },
+              { type: 'text', text: userText },
+            ],
+            system_instruction: systemInstruction,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: analyzeSchema,
+            },
+            store: false,
+          });
+          const rawOut = extractTextFromInteraction(interaction);
+          parsed = parseStrictJson(rawOut);
+          if (parsed && typeof parsed === 'object') break;
+        } catch (err: any) {
+          lastErr = err;
+          console.warn(`analyze-image attempt with ${modelName} failed:`, err?.status || err?.message);
+        }
+      }
+
+      if (!parsed || typeof parsed !== 'object') {
+        throw lastErr || new Error('Failed to parse AI meter inspection response');
+      }
+
+      const toNumOrNull = (v: unknown): number | null => {
+        if (typeof v === 'number' && Number.isFinite(v)) return v;
+        if (typeof v === 'string') {
+          const cleaned = v.replace(/,/g, '').trim();
+          if (!cleaned) return null;
+          const n = Number(cleaned);
+          return Number.isFinite(n) ? n : null;
+        }
+        return null;
+      };
+
+      const sr = parsed.standardReadings || {};
+      const normalized = {
+        detectedUnitIndex:
+          Number.isInteger(Number(parsed.detectedUnitIndex)) && Number(parsed.detectedUnitIndex) > 0
+            ? Number(parsed.detectedUnitIndex)
+            : null,
+        detectedMeters: Array.isArray(parsed.detectedMeters) ? parsed.detectedMeters : [],
+        mappedFields: Array.isArray(parsed.mappedFields) ? parsed.mappedFields : [],
+        readings: {
+          pressure: toNumOrNull(sr.pressure),
+          flow: toNumOrNull(sr.flow),
+          tds: toNumOrNull(sr.tds),
+          ph: toNumOrNull(sr.ph),
+          temperature: toNumOrNull(sr.temperature),
+          power: toNumOrNull(sr.power),
+          recovery: toNumOrNull(sr.recovery),
+        },
+        status:
+          parsed.status === 'critical' || parsed.status === 'warning' ? parsed.status : 'normal',
+        faults: Array.isArray(parsed.faults)
+          ? parsed.faults.filter((f: unknown): f is string => typeof f === 'string' && Boolean(f.trim()))
+          : [],
+        recommendedWorkOrderTitle:
+          typeof parsed.recommendedWorkOrderTitle === 'string'
+            ? parsed.recommendedWorkOrderTitle.trim()
+            : '',
+        notes: typeof parsed.notes === 'string' ? parsed.notes.trim() : '',
+        recommendations:
+          typeof parsed.recommendations === 'string' ? parsed.recommendations.trim() : '',
+      };
+
+      res.json(normalized);
     } catch (err: any) {
       console.error('Gemini image analysis error:', err);
-      res.status(500).json({ error: err.message || 'Failed to analyze image' });
+      const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+      const rawMsg = typeof err?.message === 'string' ? err.message : '';
+      const friendlyMsg =
+        status === 429
+          ? 'تم الوصول للحد المؤقت لطلبات الذكاء الاصطناعي، يرجى المحاولة بعد قليل.'
+          : rawMsg.includes('GEMINI_API_KEY')
+          ? 'مفتاح Gemini API غير مفعّل في الخادم.'
+          : rawMsg || 'Failed to analyze image';
+      res.status(status).json({ error: friendlyMsg });
     }
   });
 
@@ -266,53 +501,425 @@ Every row object MUST contain keys for all column IDs. Only output valid JSON.`;
     }
   });
 
-  // API: AI Plant Assistant Chat & Diagnostics (with Image & File Attachment support)
+  // API: AI Plant Assistant Chat & Diagnostics (Cross-Department Aware + Trained Knowledge)
   app.post('/api/gemini/chat', async (req, res) => {
     try {
       const { message, contextData, attachment } = req.body || {};
-      const systemInstruction = `You are RO. KABO AI Plant Supervisor, an expert senior AI engineer for water desalination plants (SWRO, BWRO, MMF, Chemical/Samry, EDI & MB, HR, Maintenance, Electrical, Finance, Design).
-You help engineers and operators analyze daily readings, troubleshoot high pressure, low permeate flow, membrane fouling, chemical dosing errors, and electrical faults. You can also analyze attached photos of analog/digital meters, control panels, piping, lab reports, equipment specifications, chemical test sheets, and technical documents. Give precise, professional, and actionable responses in Arabic (or English if prompted in English).`;
+      const systemInstruction = `You are RO. KABO AI Plant Supervisor, an expert senior AI engineer for water desalination plants (Intake, MMF, BWRO, SWRO, Chemical/Samry, EDI & MB, Maintenance, Electrical/Power, Finance, Design).
+You understand how ALL departments and readings connect across the plant (Intake -> MMF -> Chemical Dosing -> BWRO/SWRO -> Energy SEC -> Product Water).
+Always consult the live cross-department snapshot and the operator-taught rules/control-screen profiles inside Plant Context to answer with real plant numbers and verified engineering accuracy.
+You can analyze attached photos of analog/digital meters, PLC/HMI control panels, piping, lab reports, and technical documents. Give clear, concise, actionable answers in Arabic (or English if prompted in English).`;
 
-      const parts: any[] = [];
       const userText = typeof message === 'string' && message.trim()
         ? message.trim()
         : (attachment ? `يرجى فحص وتحليل الملف المرفق: ${attachment.fileName || 'file'} وتقديم التقرير الفني والملاحظات التشغيلية.` : 'مرحباً، كيف يمكنك مساعدتي اليوم؟');
 
-      parts.push({
-        text: `Plant Context: ${JSON.stringify(contextData || {})}\n\nUser Message/Query: ${userText}`
+      const inputBlocks: any[] = [];
+      if (attachment && typeof attachment.data === 'string') {
+        const dataUrlMatch = attachment.data.match(/^data:([^;]+);base64,(.+)$/s);
+        const mime = dataUrlMatch?.[1]?.trim() || (typeof attachment.mimeType === 'string' && attachment.mimeType.trim()) || 'image/jpeg';
+        const cleanBase64 = (dataUrlMatch?.[2] || attachment.data.replace(/^data:[^;]+;base64,/, '')).trim();
+        if (cleanBase64) {
+          inputBlocks.push({
+            type: mime.startsWith('image/') ? 'image' : 'document',
+            mime_type: mime,
+            data: cleanBase64,
+          });
+        }
+      }
+      inputBlocks.push({
+        type: 'text',
+        text: `Live Cross-Plant & Trained Knowledge Context:\n${JSON.stringify(contextData || {})}\n\nUser Query:\n${userText}`,
       });
 
-      if (attachment && typeof attachment.data === 'string') {
-        const cleanBase64 = attachment.data.replace(/^data:[^;]+;base64,/, '');
-        const mime = typeof attachment.mimeType === 'string' && attachment.mimeType.trim()
-          ? attachment.mimeType.trim()
-          : 'application/pdf';
+      const ai = getAiClient();
+      const extractChatText = (interaction: any): string => {
+        if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+          return interaction.output_text.trim();
+        }
+        let out = '';
+        const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+        for (const step of steps) {
+          if (step?.type === 'model_output') {
+            for (const part of step?.content || []) {
+              if (part?.type === 'text' && typeof part.text === 'string') out += part.text;
+            }
+          }
+        }
+        return out.trim();
+      };
 
-        parts.push({
-          inlineData: {
-            data: cleanBase64,
-            mimeType: mime,
-          },
-        });
+      let reply = '';
+      let lastErr: any = null;
+      for (const modelName of ['gemini-helium', 'gemini-3.5-flash-lite']) {
+        try {
+          const interaction = await (ai.interactions as any).create({
+            model: modelName,
+            input: inputBlocks,
+            system_instruction: systemInstruction,
+            store: false,
+          });
+          reply = extractChatText(interaction);
+          if (reply) break;
+        } catch (err: any) {
+          lastErr = err;
+          console.warn(`chat attempt with ${modelName} failed:`, err?.status || err?.message);
+        }
       }
 
-      const response = await getAiClient().models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: [
-          {
-            role: 'user',
-            parts,
-          },
-        ],
-        config: {
-          systemInstruction,
-        },
-      });
-
-      res.json({ reply: response.text || 'عذراً، لم أتمكن من معالجة الطلب.' });
+      if (!reply && lastErr) throw lastErr;
+      res.json({ reply: reply || 'عذراً، لم أتمكن من معالجة الطلب.' });
     } catch (err: any) {
       console.error('Gemini chat error:', err);
-      res.status(500).json({ error: err.message || 'Chat error' });
+      const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+      res.status(status).json({ error: err?.message || 'Chat error' });
+    }
+  });
+
+  // API: Industrial AI Training Studio (Courses, Self-Learning from Plant Data, Control Panel Vision Study)
+  app.post('/api/gemini/ai-train', async (req, res) => {
+    try {
+      const {
+        mode,
+        course,
+        plantSnapshot,
+        aiKnowledgeContext,
+        image,
+        screenName,
+        departmentId,
+        departmentName,
+        operatorExplanation,
+        tableFields,
+        lang,
+      } = req.body || {};
+
+      const targetLang = lang === 'en' ? 'en' : 'ar';
+      const ai = getAiClient();
+
+      const extractJsonFromInteraction = (interaction: any) => {
+        let textOut =
+          typeof interaction?.output_text === 'string' && interaction.output_text.trim()
+            ? interaction.output_text
+            : '';
+        if (!textOut && Array.isArray(interaction?.steps)) {
+          for (const step of interaction.steps) {
+            if (step?.type === 'model_output') {
+              for (const part of step?.content || []) {
+                if (part?.type === 'text' && typeof part.text === 'string') textOut += part.text;
+              }
+            }
+          }
+        }
+        let cleaned = (textOut || '{}')
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+        }
+        return JSON.parse(cleaned);
+      };
+
+      if (mode === 'study_screen') {
+        if (!image || typeof image !== 'string') {
+          return res.status(400).json({ error: 'Control screen photo is required' });
+        }
+        const dataUrlMatch = image.match(/^data:([^;]+);base64,(.+)$/s);
+        const mimeType = dataUrlMatch?.[1]?.trim() || 'image/jpeg';
+        const base64Data = (dataUrlMatch?.[2] || image.replace(/^data:[^;]+;base64,/, '')).trim();
+        if (!base64Data) {
+          return res.status(400).json({ error: 'Invalid screen image payload' });
+        }
+
+        const screenSchema = {
+          type: 'object',
+          properties: {
+            screenName: { type: 'string' },
+            accuracyScore: { type: 'integer' },
+            visualNotes: { type: 'string' },
+            calibrationHints: { type: 'string' },
+            detectedTags: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  tag: { type: 'string' },
+                  meaning: { type: 'string' },
+                  targetField: { type: 'string' },
+                  lastValue: { type: 'string' },
+                  unit: { type: 'string' },
+                  normalRange: { type: 'string' },
+                },
+                required: ['tag', 'meaning', 'targetField', 'lastValue', 'unit', 'normalRange'],
+              },
+            },
+            learnedRuleTitle: { type: 'string' },
+            learnedRuleContent: { type: 'string' },
+          },
+          required: [
+            'screenName',
+            'accuracyScore',
+            'visualNotes',
+            'calibrationHints',
+            'detectedTags',
+            'learnedRuleTitle',
+            'learnedRuleContent',
+          ],
+        };
+
+        const sys = `You are the RO. KABO AI Vision & Control Panel Trainee learning to read the plant's exact PLC / HMI / SCADA control screens and analog/digital instrument panels accurately.
+Study the uploaded panel/screen image along with the human engineer's explanation and department table fields.
+Extract EVERY visible screen widget, tag, indicator, dial, or numeric readout into "detectedTags" with exact tag name, engineering meaning, matching "targetField" key (if any in tableFields), currently visible "lastValue", unit, and safe "normalRange".
+Write clear visual & calibration hints so future scans of this same control screen extract 100% accurate readings without decimal or unit confusion. Output in ${targetLang === 'en' ? 'English' : 'Arabic'}.`;
+
+        const promptText = `Study & memorize this control panel / HMI screen for department "${departmentName || departmentId || 'General'}".
+Screen label: ${screenName || 'Control Screen'}
+Operator explanation / notes: ${operatorExplanation || 'None provided — inspect tags & gauges carefully'}
+Department tableFields for mapping: ${JSON.stringify(Array.isArray(tableFields) ? tableFields.slice(0, 40) : [])}`;
+
+        let parsed: any = null;
+        let lastErr: any = null;
+        for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium']) {
+          try {
+            const interaction = await (ai.interactions as any).create({
+              model: modelName,
+              input: [
+                { type: 'image', mime_type: mimeType, data: base64Data },
+                { type: 'text', text: promptText },
+              ],
+              system_instruction: sys,
+              response_format: { type: 'text', mime_type: 'application/json', schema: screenSchema },
+              store: false,
+            });
+            parsed = extractJsonFromInteraction(interaction);
+            if (parsed && Array.isArray(parsed.detectedTags)) break;
+          } catch (err: any) {
+            lastErr = err;
+          }
+        }
+        if (!parsed) throw lastErr || new Error('Failed to study control screen');
+        return res.json(parsed);
+      }
+
+      if (mode === 'course') {
+        if (!course || !course.title) {
+          return res.status(400).json({ error: 'Course definition is required' });
+        }
+        const courseSchema = {
+          type: 'object',
+          properties: {
+            score: { type: 'integer' },
+            summary: { type: 'string' },
+            keyLearnings: { type: 'array', items: { type: 'string' } },
+            rules: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  departmentId: { type: 'string' },
+                  content: { type: 'string' },
+                },
+                required: ['title', 'departmentId', 'content'],
+              },
+            },
+          },
+          required: ['score', 'summary', 'keyLearnings', 'rules'],
+        };
+
+        const sys = `You are the RO. KABO AI Assistant completing a rigorous industrial desalination & instrumentation training course.
+Synthesize the course syllabus together with this specific plant's live departments and tables into concrete operational rules, calibration guidelines, and cross-department diagnostic checks. Output in ${targetLang === 'en' ? 'English' : 'Arabic'}.`;
+
+        const promptText = `Complete Course: ${course.title}
+Focus Category: ${course.focusCategory}
+Syllabus: ${course.syllabus}
+Plant Departments & Metrics Snapshot: ${JSON.stringify(plantSnapshot || {})}
+Return score (90-100), summary, 3-5 concise keyLearnings, and 2-3 reusable engineering rules (with valid departmentId from snapshot or "all").`;
+
+        let parsed: any = null;
+        let lastErr: any = null;
+        for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium']) {
+          try {
+            const interaction = await (ai.interactions as any).create({
+              model: modelName,
+              input: promptText,
+              system_instruction: sys,
+              response_format: { type: 'text', mime_type: 'application/json', schema: courseSchema },
+              store: false,
+            });
+            parsed = extractJsonFromInteraction(interaction);
+            if (parsed && Array.isArray(parsed.rules)) break;
+          } catch (err: any) {
+            lastErr = err;
+          }
+        }
+        if (!parsed) throw lastErr || new Error('Failed to complete AI course');
+        return res.json(parsed);
+      }
+
+      // Default mode === 'self_learn': autonomous analysis of all connected plant data
+      const selfLearnSchema = {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          crossLinksDiscovered: { type: 'array', items: { type: 'string' } },
+          learnedLessons: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                category: { type: 'string', enum: ['control_screen', 'calibration', 'cross_link', 'fault_rule', 'sop'] },
+                departmentId: { type: 'string' },
+                content: { type: 'string' },
+              },
+              required: ['title', 'category', 'departmentId', 'content'],
+            },
+          },
+        },
+        required: ['summary', 'crossLinksDiscovered', 'learnedLessons'],
+      };
+
+      const sys = `You are the RO. KABO Autonomous Industrial AI Brain performing self-learning across ALL plant departments, tables, alerts, and readings.
+Discover real operational baselines, cross-department cause-and-effect links (MMF -> Chemical -> BWRO/SWRO -> Energy -> Product), recurring fault signatures, and reading validation rules directly from the provided live plant data. Output strictly in ${targetLang === 'en' ? 'English' : 'Arabic'}.`;
+
+      const promptText = `Analyze live plant data and extract 3-5 high-value self-learned lessons connecting all departments and improving meter reading accuracy.
+Live Plant Snapshot: ${JSON.stringify(plantSnapshot || {})}
+Existing Knowledge: ${JSON.stringify(aiKnowledgeContext || {})}`;
+
+      let parsed: any = null;
+      let lastErr: any = null;
+      for (const modelName of ['gemini-3.5-flash-lite', 'gemini-helium']) {
+        try {
+          const interaction = await (ai.interactions as any).create({
+            model: modelName,
+            input: promptText,
+            system_instruction: sys,
+            response_format: { type: 'text', mime_type: 'application/json', schema: selfLearnSchema },
+            store: false,
+          });
+          parsed = extractJsonFromInteraction(interaction);
+          if (parsed && Array.isArray(parsed.learnedLessons)) break;
+        } catch (err: any) {
+          lastErr = err;
+        }
+      }
+      if (!parsed) throw lastErr || new Error('Self-learning cycle failed');
+      res.json(parsed);
+    } catch (err: any) {
+      console.error('Gemini ai-train error:', err);
+      const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+      res.status(status).json({ error: err?.message || 'AI training error' });
+    }
+  });
+
+  // API: Complete Interconnected Plant Status Report
+  app.post('/api/gemini/station-report', async (req, res) => {
+    try {
+      const { plantSnapshot, correlations, aiKnowledgeContext, lang } = req.body || {};
+      const targetLang = lang === 'en' ? 'en' : 'ar';
+      const ai = getAiClient();
+
+      const reportSchema = {
+        type: 'object',
+        properties: {
+          overallStatus: { type: 'string', enum: ['normal', 'warning', 'critical'] },
+          healthScore: { type: 'integer' },
+          executiveSummary: { type: 'string' },
+          crossDepartmentLinks: { type: 'array', items: { type: 'string' } },
+          departmentSummaries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                departmentId: { type: 'string' },
+                departmentName: { type: 'string' },
+                status: { type: 'string', enum: ['normal', 'warning', 'critical'] },
+                keyMetrics: { type: 'string' },
+                note: { type: 'string' },
+              },
+              required: ['departmentId', 'departmentName', 'status', 'keyMetrics', 'note'],
+            },
+          },
+          criticalAlerts: { type: 'array', items: { type: 'string' } },
+          recommendations: { type: 'array', items: { type: 'string' } },
+        },
+        required: [
+          'overallStatus',
+          'healthScore',
+          'executiveSummary',
+          'crossDepartmentLinks',
+          'departmentSummaries',
+          'criticalAlerts',
+          'recommendations',
+        ],
+      };
+
+      const sys = `You are the Chief Desalination Plant AI Director for RO. KABO.
+Generate a complete, executive, data-accurate Plant Status Report linking ALL plant departments together (Intake, MMF, BWRO, SWRO, Chemical Dosing, Electrical/Energy, Maintenance, Alerts, Work Orders).
+Base EVERY number strictly on the provided live plantSnapshot (do not invent readings; say "لا توجد قراءة حديثة" / "No recent reading" if a department has no logged numbers yet).
+Identify cross-stage cause-and-effect impacts, grade overall plant healthScore (0-100), summarize every department, list priority faults, and give concrete actionable recommendations. Write strictly in ${targetLang === 'en' ? 'English' : 'Arabic'}.`;
+
+      const promptText = `Generate Complete Plant Status Report from this live snapshot:
+Plant Snapshot: ${JSON.stringify(plantSnapshot || {})}
+Deterministic Stage Links: ${JSON.stringify(correlations || [])}
+Trained AI Knowledge: ${JSON.stringify(aiKnowledgeContext || {})}`;
+
+      const extractReportJson = (interaction: any) => {
+        let textOut =
+          typeof interaction?.output_text === 'string' && interaction.output_text.trim()
+            ? interaction.output_text
+            : '';
+        if (!textOut && Array.isArray(interaction?.steps)) {
+          for (const step of interaction.steps) {
+            if (step?.type === 'model_output') {
+              for (const part of step?.content || []) {
+                if (part?.type === 'text' && typeof part.text === 'string') textOut += part.text;
+              }
+            }
+          }
+        }
+        let cleaned = (textOut || '{}')
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+        }
+        return JSON.parse(cleaned);
+      };
+
+      let parsed: any = null;
+      let lastErr: any = null;
+      for (const modelName of ['gemini-helium', 'gemini-3.5-flash-lite']) {
+        try {
+          const interaction = await (ai.interactions as any).create({
+            model: modelName,
+            input: promptText,
+            system_instruction: sys,
+            response_format: { type: 'text', mime_type: 'application/json', schema: reportSchema },
+            store: false,
+          });
+          parsed = extractReportJson(interaction);
+          if (parsed && typeof parsed.executiveSummary === 'string') break;
+        } catch (err: any) {
+          lastErr = err;
+          console.warn(`station-report attempt with ${modelName} failed:`, err?.status || err?.message);
+        }
+      }
+
+      if (!parsed) throw lastErr || new Error('Failed to generate station report');
+      res.json(parsed);
+    } catch (err: any) {
+      console.error('Gemini station-report error:', err);
+      const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
+      res.status(status).json({ error: err?.message || 'Station report error' });
     }
   });
 
@@ -523,32 +1130,45 @@ Rules:
 
   const httpServer = http.createServer(app);
 
-  // Vite middleware setup in development — initialize after binding port 3000
-  // so health probes pass immediately and HMR never opens standalone port 24678.
+  // Vite middleware setup in development — initialize with HMR/watch disabled
+  // so health probes pass immediately and Vite never binds standalone port 24678.
   if (process.env.NODE_ENV !== 'production') {
-    const viteReadyPromise = (async () => {
-      const { createServer: createViteServer } = await import('vite');
-      const vite = await createViteServer({
-        server: {
-          middlewareMode: true,
-          allowedHosts: true,
-          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
-        },
-        appType: 'spa',
-      });
-      return vite.middlewares;
-    })();
-    viteReadyPromise.catch((err) => {
-      console.error('Vite middleware initialization error:', err);
-    });
+    let viteMiddlewaresPromise: Promise<any> | null = null;
+    const getViteMiddlewares = () => {
+      if (!viteMiddlewaresPromise) {
+        viteMiddlewaresPromise = (async () => {
+          const { createServer: createViteServer } = await import('vite');
+          const vite = await createViteServer({
+            server: {
+              middlewareMode: true,
+              allowedHosts: true,
+              hmr: false,
+              watch: null,
+            },
+            appType: 'spa',
+          });
+          return vite.middlewares;
+        })();
+        viteMiddlewaresPromise.catch((err) => {
+          console.error('Vite middleware initialization error:', err);
+          viteMiddlewaresPromise = null;
+        });
+      }
+      return viteMiddlewaresPromise;
+    };
 
     app.use(async (req, res, next) => {
       try {
-        const middlewares = await viteReadyPromise;
+        const middlewares = await getViteMiddlewares();
         middlewares(req, res, next);
       } catch (err) {
         next(err);
       }
+    });
+
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+      void getViteMiddlewares();
     });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
@@ -556,11 +1176,11 @@ Rules:
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
-  }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  }
 }
 
 startServer().catch((err) => {

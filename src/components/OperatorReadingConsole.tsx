@@ -14,13 +14,15 @@ import {
   Minus,
   Monitor,
   Plus,
-  Search,
   Sparkles,
   Upload,
+  Volume2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { CustomTable, Department, TableColumn } from '../types';
-import { applyFormulasToRow, isTimeColumnMeta } from '../utils/plantUtils';
+import { applyFormulasToRow, isTimeColumnMeta, unlockAudio } from '../utils/plantUtils';
+import { ProcessedAiInspection } from '../utils/aiMeterMapper';
 import { registerBackHandler } from '../utils/backButtonManager';
 import { Lang } from '../utils/i18n';
 
@@ -46,10 +48,9 @@ interface OperatorReadingConsoleProps {
   paramColId: string;
   unitColId: string;
   baseColSet: Set<string>;
-  selectedUnit: number;
+  selectedUnit: number | null;
   onSelectUnit: (unit: number) => void;
   onSelectTable: (tableId: string) => void;
-  onToggleEntryMode?: (mode: 'columns' | 'rows') => void;
   tableInputValues: Record<string, string>;
   onChangeInputValues: (next: Record<string, string>) => void;
   status: 'normal' | 'warning' | 'critical';
@@ -68,6 +69,12 @@ interface OperatorReadingConsoleProps {
   onUploadImage: (e: React.ChangeEvent<HTMLInputElement>) => void;
   capturedPreview: string | null;
   aiAnalysisResult: any;
+  aiInspection?: ProcessedAiInspection | null;
+  autoInsertAi?: boolean;
+  onToggleAutoInsertAi?: (next: boolean) => void;
+  onReplayAlertSound?: (level: 'warning' | 'critical') => void;
+  onCreateFaultOrder?: () => void;
+  workOrderCreated?: boolean;
   matchedFieldsCount: number;
   onClearCapturedPreview: () => void;
   cardBg: string;
@@ -95,7 +102,6 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
   selectedUnit,
   onSelectUnit,
   onSelectTable,
-  onToggleEntryMode,
   tableInputValues,
   onChangeInputValues,
   status,
@@ -114,6 +120,12 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
   onUploadImage,
   capturedPreview,
   aiAnalysisResult,
+  aiInspection,
+  autoInsertAi = true,
+  onToggleAutoInsertAi,
+  onReplayAlertSound,
+  onCreateFaultOrder,
+  workOrderCreated = false,
   matchedFieldsCount,
   onClearCapturedPreview,
   cardBg,
@@ -130,8 +142,9 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
   const isRtl = lang === 'ar';
 
   const [entryLayout, setEntryLayout] = useState<'grid' | 'sheet'>('grid');
-  const [fieldSearch, setFieldSearch] = useState('');
   const [showScannerDrawer, setShowScannerDrawer] = useState(false);
+
+  const needsUnitSelection = department.unitCount > 1 && selectedUnit === null;
 
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -186,16 +199,7 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
       });
   }, [activeCols, activeRows, isRowParamTable, paramColId, unitColId, baseColSet]);
 
-  const filteredParams = useMemo(() => {
-    const q = fieldSearch.trim().toLowerCase();
-    if (!q) return params;
-    return params.filter(
-      (p) =>
-        p.label.toLowerCase().includes(q) ||
-        (p.unit && p.unit.toLowerCase().includes(q)) ||
-        p.key.toLowerCase().includes(q)
-    );
-  }, [params, fieldSearch]);
+  const filteredParams = params;
 
   const filledCount = useMemo(
     () => params.filter((p) => (tableInputValues[p.key] ?? '').trim() !== '').length,
@@ -305,35 +309,40 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
     >
       {/* Top Operator Console Header */}
       <div
-        className="px-4 py-3.5 sm:px-5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        className="px-3 py-2.5 border-b flex flex-col justify-between gap-2"
         style={{ borderColor: borderCol, backgroundColor: cardAltBg }}
       >
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: mutedCol }}>
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px]" style={{ color: mutedCol }}>
             <span className="font-semibold" style={{ color: accentColor }}>
               {deptName}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{activeTable.title}</span>
+            <span className="truncate max-w-[140px]">{activeTable.title}</span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 tabular-nums">
-              <Clock className="w-3 h-3" />
+              <Clock className="w-2.5 h-2.5" />
               {liveTimeStr}
             </span>
           </div>
-          <h3 className="text-sm sm:text-base font-bold" style={{ color: textCol }}>
+          <h3 className="text-sm font-bold" style={{ color: textCol }}>
             {isEn ? 'Operator Reading Entry Sheet' : 'نموذج تسجيل قراءات المشغل'}
           </h3>
+          {activeTable.description && (
+            <p className="text-[11px] leading-snug" style={{ color: mutedCol }}>
+              {activeTable.description}
+            </p>
+          )}
         </div>
 
         {/* Right Controls: Progress + Quick Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {/* Completion Counter & Thin Bar */}
-          <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg border" style={{ backgroundColor: cardBg, borderColor: borderCol }}>
-            <div className="text-[11px] font-semibold tabular-nums" style={{ color: textCol }}>
+          <div className="flex items-center gap-2 px-2 py-1 rounded-lg border" style={{ backgroundColor: cardBg, borderColor: borderCol }}>
+            <div className="text-[10px] font-semibold tabular-nums" style={{ color: textCol }}>
               {isEn ? `${filledCount} / ${params.length} filled` : `${filledCount} / ${params.length} حقل`}
             </div>
-            <div className="w-16 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: cardAltBg }}>
+            <div className="w-10 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: cardAltBg }}>
               <div
                 className="h-full transition-all duration-200"
                 style={{
@@ -348,42 +357,87 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
             <button
               type="button"
               onClick={handleCopyPrevious}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition hover:opacity-90 whitespace-nowrap"
+              className="px-2 py-1.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 transition hover:opacity-90 whitespace-nowrap"
               style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
               title={isEn ? 'Copy values from the latest logged reading' : 'نسخ قيم آخر قراءة مسجلة لتعديل المتغير فقط'}
             >
-              <ArrowDownToLine className="w-3.5 h-3.5" style={{ color: accentColor }} />
+              <ArrowDownToLine className="w-3 h-3" style={{ color: accentColor }} />
               <span>{isEn ? 'Copy Last' : 'نسخ آخر قراءة'}</span>
             </button>
           )}
+
+          {/* Direct AI Camera Capture button right next to Copy Last */}
+          <button
+            type="button"
+            disabled={analyzingImage}
+            onClick={() => {
+              void unlockAudio();
+              onOpenCamera();
+            }}
+            className="btn-accent px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 transition hover:opacity-90 disabled:opacity-55 whitespace-nowrap shadow-xs"
+            style={{ backgroundColor: accentColor, color: accentText }}
+            data-keep-white="true"
+            title={isEn ? 'Capture meter with camera for AI entry' : 'التقاط بالكاميرا ليحللها الذكاء الاصطناعي ويدخل البيانات'}
+          >
+            {analyzingImage ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3" />}
+            <span>{isEn ? 'AI Camera' : 'كاميرا (AI)'}</span>
+          </button>
+
+          {/* Direct AI Image Upload button right next to Copy Last */}
+          <label
+            onClick={() => {
+              if (!analyzingImage) void unlockAudio();
+            }}
+            className={`px-2.5 py-1.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 transition whitespace-nowrap ${
+              analyzingImage ? 'opacity-55 pointer-events-none' : 'cursor-pointer hover:opacity-90'
+            }`}
+            style={{
+              backgroundColor: `${accentColor}1a`,
+              borderColor: `${accentColor}66`,
+              color: accentColor,
+            }}
+            title={isEn ? 'Upload meter photo for AI entry' : 'إضافة صورة ليحللها الذكاء الاصطناعي ويدخل البيانات'}
+          >
+            <Upload className="w-3 h-3" />
+            <span>{isEn ? 'Add Photo' : 'إضافة صورة'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              disabled={analyzingImage}
+              onChange={onUploadImage}
+              className="hidden"
+            />
+          </label>
+
+          {/* Toggle AI Scan Options (Meter vs Screen / Auto-Insert) */}
+          <button
+            type="button"
+            onClick={() => {
+              void unlockAudio();
+              setShowScannerDrawer((v) => !v);
+            }}
+            className="px-2 py-1.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+            style={
+              showScannerDrawer || Boolean(aiInspection)
+                ? { backgroundColor: cardBg, borderColor: accentColor, color: accentColor }
+                : { backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }
+            }
+            title={isEn ? 'AI Scanner Options' : 'خيارات تحليل الذكاء الاصطناعي'}
+          >
+            <Sparkles className="w-3 h-3 text-amber-500" />
+            <span>{isEn ? 'AI Mode' : 'خيارات AI'}</span>
+          </button>
 
           {filledCount > 0 && (
             <button
               type="button"
               onClick={() => onChangeInputValues({})}
-              className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition hover:opacity-90 whitespace-nowrap"
+              className="px-2 py-1.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 transition hover:opacity-90 whitespace-nowrap"
               style={{ backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }}
               title={isEn ? 'Clear all fields' : 'تفريغ الحقول'}
             >
-              <Eraser className="w-3.5 h-3.5" />
+              <Eraser className="w-3 h-3" />
               <span>{isEn ? 'Clear' : 'مسح'}</span>
-            </button>
-          )}
-
-          {aiEnabled && (
-            <button
-              type="button"
-              onClick={() => setShowScannerDrawer((v) => !v)}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
-              style={
-                showScannerDrawer
-                  ? { backgroundColor: accentColor, borderColor: accentColor, color: accentText }
-                  : { backgroundColor: cardBg, borderColor: borderCol, color: accentColor }
-              }
-              data-keep-white={showScannerDrawer ? 'true' : undefined}
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Scan Gauge / Screen' : 'تصوير العداد / الشاشة'}</span>
             </button>
           )}
 
@@ -395,13 +449,13 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
               style={{ backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }}
               aria-label={isEn ? 'Close' : 'إغلاق'}
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      <form onSubmit={onSubmit} className="p-4 sm:p-5 space-y-4">
+      <form onSubmit={onSubmit} className="p-3 space-y-3.5">
         {inlineError && (
           <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-400 font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -409,35 +463,59 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
           </div>
         )}
 
-        {/* Collapsible AI Camera / Control Screen Scanner Drawer */}
-        {aiEnabled && showScannerDrawer && (
+        {/* Collapsible AI Camera / Control Screen Scanner Drawer & Results */}
+        {(showScannerDrawer || analyzingImage || Boolean(capturedPreview) || Boolean(aiInspection)) && (
           <div
-            className="p-3.5 rounded-xl border space-y-3"
+            className="p-3 rounded-xl border space-y-2.5"
             style={{ backgroundColor: cardAltBg, borderColor: `${accentColor}55` }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold" style={{ color: accentColor }}>
-                <Sparkles className="w-4 h-4 text-amber-500" />
+              <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: accentColor }}>
+                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span>
                   {isEn
-                    ? 'Auto-Read Gauge or PLC/HMI Screen via Camera'
-                    : 'استخراج القراءات تلقائياً من صورة العداد أو شاشة التحكم'}
+                    ? 'AI Meter Reader & Auto-Entry'
+                    : 'قارئ العدادات بالذكاء الاصطناعي والإدخال التلقائي'}
                 </span>
               </div>
-              {analyzingImage && (
-                <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: accentColor }}>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{isEn ? 'Analyzing photo...' : 'جاري قراءة الأرقام...'}</span>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {onToggleAutoInsertAi && (
+                  <label
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10.5px] font-semibold cursor-pointer select-none"
+                    style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={autoInsertAi}
+                      onChange={(e) => onToggleAutoInsertAi(e.target.checked)}
+                      className="accent-cyan-500 w-3.5 h-3.5"
+                    />
+                    <span>{isEn ? 'Auto-save to table' : 'حفظ تلقائي بالجدول'}</span>
+                  </label>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {analyzingImage && (
+              <div
+                className="p-2.5 rounded-lg border flex items-center gap-2 text-xs font-bold"
+                style={{ backgroundColor: cardBg, borderColor: `${accentColor}66`, color: accentColor }}
+              >
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>
+                  {isEn
+                    ? 'Analyzing photo with AI, extracting readings & filling fields...'
+                    : 'جاري تحليل الصورة بالذكاء الاصطناعي، استخراج القراءات، وإدخال البيانات المطلوبة...'}
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex p-0.5 rounded-lg border" style={{ backgroundColor: cardBg, borderColor: borderCol }}>
                 <button
                   type="button"
                   onClick={() => onChangeCaptureTarget('meter')}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition"
                   style={
                     captureTarget === 'meter'
                       ? { backgroundColor: accentColor, color: accentText }
@@ -445,13 +523,13 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
                   }
                   data-keep-white={captureTarget === 'meter' ? 'true' : undefined}
                 >
-                  <Gauge className="w-3.5 h-3.5" />
+                  <Gauge className="w-3 h-3" />
                   <span>{isEn ? 'Gauge' : 'عداد قياس'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeCaptureTarget('screen')}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition"
                   style={
                     captureTarget === 'screen'
                       ? { backgroundColor: accentColor, color: accentText }
@@ -459,119 +537,283 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
                   }
                   data-keep-white={captureTarget === 'screen' ? 'true' : undefined}
                 >
-                  <Monitor className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'PLC / HMI Screen' : 'شاشة تحكم'}</span>
+                  <Monitor className="w-3 h-3" />
+                  <span>{isEn ? 'PLC / HMI' : 'شاشة تحكم'}</span>
                 </button>
               </div>
 
               <button
                 type="button"
-                onClick={onOpenCamera}
+                onClick={() => {
+                  void unlockAudio();
+                  onOpenCamera();
+                }}
                 disabled={analyzingImage}
-                className="btn-accent px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition hover:opacity-90 disabled:opacity-50"
+                className="btn-accent px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition hover:opacity-90 disabled:opacity-50"
                 style={{ backgroundColor: accentColor, color: accentText }}
                 data-keep-white="true"
               >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Open Camera' : 'التقاط بالكاميرا'}</span>
+                <Camera className="w-3 h-3" />
+                <span>{isEn ? 'Camera' : 'التقاط بالكاميرا'}</span>
               </button>
 
               <label
-                className="px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition hover:opacity-90"
+                onClick={() => {
+                  if (!analyzingImage) void unlockAudio();
+                }}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition ${
+                  analyzingImage ? 'opacity-50 pointer-events-none' : 'cursor-pointer hover:opacity-90'
+                }`}
                 style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
               >
-                <Upload className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                <span>{isEn ? 'Upload Image' : 'رفع صورة'}</span>
-                <input type="file" accept="image/*" onChange={onUploadImage} className="hidden" />
+                <Upload className="w-3 h-3" style={{ color: accentColor }} />
+                <span>{isEn ? 'Upload Image' : 'إضافة صورة'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={analyzingImage}
+                  onChange={onUploadImage}
+                  className="hidden"
+                />
               </label>
             </div>
 
             {capturedPreview && (
               <div
-                className="p-2.5 rounded-lg border flex items-center gap-3"
-                style={{ backgroundColor: cardBg, borderColor: borderCol }}
+                className="p-2.5 rounded-xl border space-y-2"
+                style={{
+                  backgroundColor: cardBg,
+                  borderColor:
+                    aiInspection?.finalStatus === 'critical'
+                      ? '#ef4444'
+                      : aiInspection?.finalStatus === 'warning'
+                      ? '#f59e0b'
+                      : borderCol,
+                }}
               >
-                <img
-                  src={capturedPreview}
-                  alt={isEn ? 'Captured gauge preview' : 'معاينة الصورة'}
-                  className="w-14 h-14 rounded-lg object-cover border shrink-0"
-                  style={{ borderColor: borderCol }}
-                />
-                <div className="min-w-0 flex-1 text-xs">
-                  {aiAnalysisResult ? (
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-emerald-500 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>
-                          {isEn
-                            ? `Auto-filled ${matchedFieldsCount} matching field(s)`
-                            : `تم تعبئة ${matchedFieldsCount} حقل تلقائياً من الصورة`}
-                        </span>
-                      </div>
-                      {aiAnalysisResult.notes && (
-                        <div className="text-[11px] truncate" style={{ color: mutedCol }}>
-                          {aiAnalysisResult.notes}
+                <div className="flex items-start gap-2.5">
+                  <img
+                    src={capturedPreview}
+                    alt={isEn ? 'Captured gauge preview' : 'معاينة الصورة'}
+                    className="w-14 h-14 rounded-lg object-cover border shrink-0"
+                    style={{ borderColor: borderCol }}
+                  />
+                  <div className="min-w-0 flex-1 text-xs space-y-1.5">
+                    {aiInspection ? (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div
+                            className={`font-extrabold flex items-center gap-1.5 ${
+                              aiInspection.finalStatus === 'critical'
+                                ? 'text-rose-500'
+                                : aiInspection.finalStatus === 'warning'
+                                ? 'text-amber-500'
+                                : 'text-emerald-500'
+                            }`}
+                          >
+                            {aiInspection.finalStatus === 'normal' ? (
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                            )}
+                            <span>
+                              {aiInspection.autoSaved
+                                ? isEn
+                                  ? `Auto-logged ${matchedFieldsCount} reading(s) into "${aiInspection.autoSavedTableTitle}" (${aiInspection.autoSavedAt})`
+                                  : `تم استخراج وإدخال ${matchedFieldsCount} قراءة تلقائياً في جدول "${aiInspection.autoSavedTableTitle}" (${aiInspection.autoSavedAt})`
+                                : matchedFieldsCount > 0
+                                ? isEn
+                                  ? `Extracted ${matchedFieldsCount} reading(s) into form`
+                                  : `تم استخراج ${matchedFieldsCount} قراءة وإدخالها في حقول النموذج`
+                                : isEn
+                                ? 'Photo inspected by AI'
+                                : 'تم فحص الصورة بالذكاء الاصطناعي'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {aiInspection.autoSaved && matchedFieldsCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => onChangeInputValues(aiInspection.mergedInputValues)}
+                                className="px-2 py-1 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 transition hover:opacity-90"
+                                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
+                              >
+                                <ArrowDownToLine className="w-3 h-3" />
+                                <span>{isEn ? 'Load into Fields' : 'عرض القيم بالحقول'}</span>
+                              </button>
+                            )}
+                            {aiInspection.finalStatus !== 'normal' && onReplayAlertSound && (
+                              <button
+                                type="button"
+                                onClick={() => onReplayAlertSound(aiInspection.finalStatus === 'critical' ? 'critical' : 'warning')}
+                                className="px-2 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 text-amber-500 border-amber-500/40 bg-amber-500/10"
+                              >
+                                <Volume2 className="w-3 h-3" />
+                                <span>{isEn ? 'Alarm' : 'صوت التنبيه'}</span>
+                              </button>
+                            )}
+                            {aiInspection.allFaults.length > 0 && onCreateFaultOrder && (
+                              <button
+                                type="button"
+                                disabled={workOrderCreated}
+                                onClick={onCreateFaultOrder}
+                                className="px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-55 transition"
+                                data-keep-white="true"
+                              >
+                                <Wrench className="w-3 h-3" />
+                                <span>
+                                  {workOrderCreated
+                                    ? isEn ? 'Fault Reported' : 'تم تسجيل البلاغ'
+                                    : isEn ? 'Report Fault' : 'تسجيل بلاغ عطل'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  ) : (
-                    <span style={{ color: mutedCol }}>
-                      {isEn ? 'Image ready' : 'تم إرفاق الصورة'}
-                    </span>
-                  )}
+
+                        {aiInspection.raw.detectedMeters.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {aiInspection.raw.detectedMeters.map((m, idx) => (
+                              <span
+                                key={`${m.label}-${idx}`}
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${
+                                  m.status === 'critical'
+                                    ? 'border-rose-500/50 bg-rose-500/10 text-rose-400'
+                                    : m.status === 'warning'
+                                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-400'
+                                    : ''
+                                }`}
+                                style={
+                                  m.status === 'normal'
+                                    ? { backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }
+                                    : undefined
+                                }
+                              >
+                                {m.label}: <strong>{m.value}</strong>
+                                {m.unit ? ` ${m.unit}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {aiInspection.allFaults.length > 0 && (
+                          <div className="p-2 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-400 space-y-0.5 text-[11px]">
+                            <div className="font-bold">
+                              {isEn ? 'Detected Faults / Out-of-Range Alerts:' : 'أعطال وملاحظات حرجة مكتشفة:'}
+                            </div>
+                            {aiInspection.allFaults.map((f, idx) => (
+                              <div key={idx}>• {f}</div>
+                            ))}
+                          </div>
+                        )}
+
+                        {aiInspection.raw.notes && (
+                          <div className="text-[11px] leading-relaxed" style={{ color: mutedCol }}>
+                            {aiInspection.raw.notes}
+                          </div>
+                        )}
+                      </>
+                    ) : aiAnalysisResult ? (
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-emerald-500 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {isEn
+                              ? `Auto-filled ${matchedFieldsCount} matching field(s)`
+                              : `تم تعبئة ${matchedFieldsCount} حقل تلقائياً من الصورة`}
+                          </span>
+                        </div>
+                        {aiAnalysisResult.notes && (
+                          <div className="text-[11px] truncate" style={{ color: mutedCol }}>
+                            {aiAnalysisResult.notes}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span style={{ color: mutedCol }}>
+                        {isEn ? 'Image ready' : 'تم إرفاق الصورة'}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClearCapturedPreview}
+                    className="p-1.5 rounded-lg border shrink-0"
+                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClearCapturedPreview}
-                  className="p-1.5 rounded-lg border"
-                  style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
               </div>
             )}
           </div>
         )}
 
-        {/* Controls Bar: Unit Segmented Tabs + Table Selector + Layout Toggle + Field Filter */}
+        {/* Large Mandatory Unit / Train Selector (MMF, SWRO, BWRO & any multi-unit department) */}
+        {department.unitCount > 1 && (
+          <div
+            className="p-3.5 rounded-xl border space-y-2.5"
+            style={{
+              backgroundColor: cardAltBg,
+              borderColor: needsUnitSelection ? '#d97706' : `${accentColor}66`,
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm sm:text-base font-extrabold" style={{ color: textCol }}>
+                  {isEn ? 'Select Unit to Enter Readings' : 'اختر الوحدة المطلوب تسجيل قراءتها'}
+                </span>
+                <span className="text-[11px] font-bold text-amber-500">
+                  {isEn ? '(Required)' : '(إجباري)'}
+                </span>
+              </div>
+              <span
+                className="text-xs font-extrabold"
+                style={{ color: needsUnitSelection ? '#d97706' : accentColor }}
+              >
+                {needsUnitSelection
+                  ? isEn
+                    ? 'No unit selected yet'
+                    : 'لم يتم اختيار الوحدة بعد'
+                  : isEn
+                  ? `Active: Unit #${selectedUnit}`
+                  : `الوحدة المختارة: وحدة #${selectedUnit}`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2">
+              {Array.from({ length: department.unitCount }, (_, i) => i + 1).map((num) => {
+                const active = selectedUnit === num;
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => onSelectUnit(num)}
+                    className="min-h-[48px] px-3 py-2.5 rounded-xl border text-sm sm:text-base font-black tabular-nums transition flex items-center justify-center gap-1.5 shadow-xs"
+                    style={
+                      active
+                        ? { backgroundColor: accentColor, borderColor: accentColor, color: accentText }
+                        : { backgroundColor: cardBg, borderColor: borderCol, color: textCol }
+                    }
+                    data-keep-white={active ? 'true' : undefined}
+                  >
+                    <span>{isEn ? `Unit #${num}` : `وحدة #${num}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Controls Bar: Table Selector + Grid/List Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Segmented Unit / Train Switcher */}
-            {department.unitCount > 1 && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold" style={{ color: mutedCol }}>
-                  {isEn ? 'Unit:' : 'الوحدة:'}
-                </span>
-                <div className="inline-flex p-0.5 rounded-lg border" style={{ backgroundColor: cardAltBg, borderColor: borderCol }}>
-                  {Array.from({ length: department.unitCount }, (_, i) => i + 1).map((num) => {
-                    const active = selectedUnit === num;
-                    return (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => onSelectUnit(num)}
-                        className="px-2.5 py-1 rounded-md text-xs font-bold tabular-nums transition"
-                        style={
-                          active
-                            ? { backgroundColor: accentColor, color: accentText }
-                            : { color: mutedCol }
-                        }
-                        data-keep-white={active ? 'true' : undefined}
-                      >
-                        #{num}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Deployed Table Quick Switch */}
             {deptCustomTables.length > 1 && (
               <select
                 value={activeTable.id}
                 onChange={(e) => onSelectTable(e.target.value)}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold border focus:outline-none max-w-[240px]"
+                className="rounded-lg px-3 py-2 text-xs font-semibold border focus:outline-none max-w-[260px]"
                 style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
               >
                 {deptCustomTables.map((t, idx) => (
@@ -581,64 +823,15 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
                 ))}
               </select>
             )}
-
-            {onToggleEntryMode && !activeTable.lockStructure && activeCols.length > 0 && activeRows.length > 0 && (
-              <div className="inline-flex p-0.5 rounded-lg border" style={{ backgroundColor: cardAltBg, borderColor: borderCol }}>
-                <button
-                  type="button"
-                  onClick={() => onToggleEntryMode('columns')}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold transition"
-                  style={
-                    !isRowParamTable ? { backgroundColor: accentColor, color: accentText } : { color: mutedCol }
-                  }
-                  data-keep-white={!isRowParamTable ? 'true' : undefined}
-                >
-                  {isEn ? 'Columns' : 'الأعمدة'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleEntryMode('rows')}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold transition"
-                  style={
-                    isRowParamTable ? { backgroundColor: accentColor, color: accentText } : { color: mutedCol }
-                  }
-                  data-keep-white={isRowParamTable ? 'true' : undefined}
-                >
-                  {isEn ? 'Matrix Rows' : 'صفوف العناصر'}
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {params.length > 5 && (
-              <div
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border w-44 sm:w-52"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-              >
-                <Search className="w-3.5 h-3.5 shrink-0" style={{ color: mutedCol }} />
-                <input
-                  type="text"
-                  value={fieldSearch}
-                  onChange={(e) => setFieldSearch(e.target.value)}
-                  placeholder={isEn ? 'Filter fields...' : 'تصفية الحقول...'}
-                  className="bg-transparent text-xs flex-1 focus:outline-none min-w-0"
-                  style={{ color: textCol }}
-                />
-                {fieldSearch && (
-                  <button type="button" onClick={() => setFieldSearch('')} style={{ color: mutedCol }}>
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            )}
-
             {/* Grid vs Sheet Layout Segmented Control */}
             <div className="inline-flex p-0.5 rounded-lg border" style={{ backgroundColor: cardAltBg, borderColor: borderCol }}>
               <button
                 type="button"
                 onClick={() => setEntryLayout('grid')}
-                className="px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                className="px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
                 style={
                   entryLayout === 'grid' ? { backgroundColor: accentColor, color: accentText } : { color: mutedCol }
                 }
@@ -650,7 +843,7 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
               <button
                 type="button"
                 onClick={() => setEntryLayout('sheet')}
-                className="px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                className="px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
                 style={
                   entryLayout === 'sheet' ? { backgroundColor: accentColor, color: accentText } : { color: mutedCol }
                 }
@@ -663,13 +856,27 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
           </div>
         </div>
 
-        {/* Reading Input Fields (Grid Cards OR Rapid Vertical Sheet) */}
-        {filteredParams.length === 0 ? (
+        {/* Reading Input Fields (Gated until Unit is selected for multi-unit departments) */}
+        {needsUnitSelection ? (
+          <div
+            className="p-6 rounded-xl border border-dashed text-center space-y-2"
+            style={{ backgroundColor: cardAltBg, borderColor: '#d9770688' }}
+          >
+            <div className="text-sm sm:text-base font-extrabold text-amber-500">
+              {isEn ? 'Select a unit above to unlock data entry' : 'اختر رقم الوحدة من الأعلى أولاً لفتح حقول إدخال البيانات'}
+            </div>
+            <p className="text-xs" style={{ color: mutedCol }}>
+              {isEn
+                ? `This department has ${department.unitCount} independent units. Choose the unit number before entering its readings.`
+                : `يحتوي هذا القسم على ${department.unitCount} وحدات مستقلة — يجب تحديد الوحدة أولاً قبل تسجيل القراءات لضمان دقة السجل.`}
+            </p>
+          </div>
+        ) : filteredParams.length === 0 ? (
           <div className="p-6 text-center rounded-xl border border-dashed text-xs" style={{ borderColor: borderCol, color: mutedCol }}>
             {isEn ? 'No parameter fields match your filter.' : 'لا توجد حقول مطابقة لكلمة البحث.'}
           </div>
         ) : entryLayout === 'grid' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredParams.map((param, idx) => {
               const rawVal = tableInputValues[param.key] ?? '';
               const isFilled = rawVal.trim() !== '';
@@ -687,7 +894,7 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
               return (
                 <div
                   key={param.key}
-                  className="p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2"
+                  className="p-4 rounded-xl border transition-colors flex flex-col justify-between gap-2.5"
                   style={{
                     backgroundColor: cardAltBg,
                     borderColor: alertDir
@@ -1041,7 +1248,8 @@ export const OperatorReadingConsole: React.FC<OperatorReadingConsoleProps> = ({
               />
               <button
                 type="submit"
-                className="btn-accent h-11 px-5 rounded-xl text-xs sm:text-sm font-bold shadow transition hover:opacity-90 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5"
+                disabled={needsUnitSelection}
+                className="btn-accent h-11 px-5 rounded-xl text-xs sm:text-sm font-bold shadow transition hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed shrink-0 whitespace-nowrap inline-flex items-center gap-1.5"
                 style={{ backgroundColor: accentColor, color: accentText }}
                 data-keep-white="true"
               >

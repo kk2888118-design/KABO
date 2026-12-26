@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArchivedTableRecord, CustomTable, Department, MeterReading, TableColumn, User } from '../types';
 import {
   Archive,
-  Calendar,
   Clock,
   Database,
   Download,
@@ -11,7 +10,6 @@ import {
   FileText,
   Filter,
   Lock,
-  Search,
   Trash2,
   User as UserIcon,
   X,
@@ -121,10 +119,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [selectedDeptId, setSelectedDeptId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  // Archive filters
-  const [archiveDeptFilter, setArchiveDeptFilter] = useState<string>('all');
-  const [archiveDayFilter, setArchiveDayFilter] = useState<string>('all');
-  const [archiveSearch, setArchiveSearch] = useState<string>('');
+  // Archive modals & notices
   const [previewArchive, setPreviewArchive] = useState<ArchivedTableRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmArchiveNow, setConfirmArchiveNow] = useState(false);
@@ -141,24 +136,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [departments, lang]
   );
 
-  const availableDays = useMemo(() => {
-    const days = Array.from(new Set(archivedTables.map((a) => a.operationalDay).filter(Boolean)));
-    return days.sort((a, b) => (a < b ? 1 : -1));
-  }, [archivedTables]);
-
-  const filteredArchives = useMemo(() => {
-    const q = archiveSearch.trim().toLowerCase();
-    return archivedTables.filter((item) => {
-      if (archiveDeptFilter !== 'all' && item.departmentId !== archiveDeptFilter) return false;
-      if (archiveDayFilter !== 'all' && item.operationalDay !== archiveDayFilter) return false;
-      if (q) {
-        const localizedDept = getDeptNameById(item.departmentId, item.departmentName, lang);
-        const hay = `${item.title} ${item.departmentName} ${localizedDept} ${item.operationalDay}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [archivedTables, archiveDeptFilter, archiveDayFilter, archiveSearch, lang]);
+  const filteredArchives = archivedTables;
 
   const handleManualArchive = () => {
     const count = onArchiveTodayNow();
@@ -333,6 +311,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             className="mt-1.5 pt-1 border-t flex flex-col gap-0.5 text-[9px] font-medium"
                             style={{ borderColor: borderCol, color: mutedCol }}
                           >
+                            {c.recordedUnit && (
+                              <span className="font-bold" style={{ color: textCol }}>
+                                {c.recordedUnit}
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1" style={{ color: accentColor }}>
                               <Clock className="w-2.5 h-2.5 shrink-0" />
                               <span>{c.recordedAt || c.name}</span>
@@ -370,6 +353,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
                         >
                           <div className="flex flex-col gap-0.5">
+                            {row._recordedUnit && (
+                              <span className="text-[10px] font-extrabold" style={{ color: textCol }}>
+                                {String(row._recordedUnit)}
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold tabular-nums" style={{ color: accentColor }}>
                               <Clock className="w-3 h-3 shrink-0" />
                               <span>{getRowTime(row)}</span>
@@ -416,152 +404,109 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
-      {/* Header */}
+    <div className="w-full mx-auto p-2.5 space-y-3">
+      {/* Compact Header */}
       <div
-        className="p-5 sm:p-6 rounded-2xl border shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors duration-300"
+        className="p-3 rounded-xl border shadow-md flex flex-col items-start justify-between gap-2 transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
       >
-        <div>
-          <div className="flex items-center gap-2 mb-1">
+        <div className="min-w-0 w-full">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="text-sm font-bold" style={{ color: textCol }}>
+              {isEn ? 'Archive & Data Management — RO. KABO' : 'الأرشيف وإدارة البيانات — RO. KABO'}
+            </h2>
             <span
-              className="px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+              className="px-2 py-0.5 rounded-full text-[9px] font-semibold border"
               style={{
-                backgroundColor: `${accentColor}22`,
-                borderColor: `${accentColor}66`,
+                backgroundColor: `${accentColor}1a`,
+                borderColor: `${accentColor}55`,
                 color: accentColor,
               }}
             >
-              {isEn ? 'Daily Archive & Data Management' : 'الأرشيف وإدارة البيانات والجداول اليومية'}
+              {isEn ? 'Unified Archive Hub' : 'مركز الأرشيف والبيانات'}
             </span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold" style={{ color: textCol }}>
-            {isEn ? 'Archive & Data Management — RO. KABO' : 'الأرشيف وإدارة البيانات — RO. KABO'}
-          </h2>
-          <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
+          <p className="text-[10.5px] mt-0.5 leading-snug" style={{ color: mutedCol }}>
             {isEn
-              ? 'Automatic daily table archiving (6:00 AM), Excel/PDF export, and unified table design & data management.'
-              : 'أرشفة الجداول تلقائياً كل 24 ساعة (6:00 صباحاً) وتصدير Excel و PDF، مع إدارة البيانات ومخزن الجداول في مكان واحد.'}
+              ? 'Manage tables, daily 6:00 AM archive snapshots, and Excel/PDF exports in one organized place.'
+              : 'إدارة الجداول والبيانات والأرشفة اليومية (6:00 صباحاً) والتصدير في مكان واحد منظم.'}
           </p>
         </div>
         {canExport && canViewArchive && (
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               onClick={() => exportToExcel(filteredReadings, departments, 'RO_KABO_Comprehensive_Report.xlsx')}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-xl shadow transition flex items-center gap-2"
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-[10.5px] font-bold rounded-lg shadow transition flex items-center gap-1"
               style={{ color: '#ffffff' }}
               data-keep-white="true"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>{isEn ? 'Export Full Excel' : 'تصدير إكسل شامل'}</span>
+              <FileSpreadsheet className="w-3 h-3" />
+              <span>{isEn ? 'Export Excel' : 'تصدير إكسل'}</span>
             </button>
             <button
               onClick={() => exportToPDF(filteredReadings, departments, 'RO. KABO Plant Comprehensive Report')}
-              className="btn-accent px-4 py-2 text-xs font-bold rounded-xl shadow transition flex items-center gap-2 hover:opacity-90"
+              className="btn-accent px-2.5 py-1 text-[10.5px] font-bold rounded-lg shadow transition flex items-center gap-1 hover:opacity-90"
               style={{ backgroundColor: accentColor, color: accentText }}
               data-keep-white="true"
             >
-              <FileText className="w-4 h-4" />
-              <span>{isEn ? 'Export Official PDF' : 'تصدير PDF رسمي'}</span>
+              <FileText className="w-3 h-3" />
+              <span>{isEn ? 'Export PDF' : 'تصدير PDF'}</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Reports & Archive Summary KPI Bar */}
-      {canViewArchive && activeTab !== 'data-management' && (() => {
-        const approvedCount = archivedTables.filter((a) => a.approved).length;
-        const abnormalReadingsCount = readings.filter((r) => r.status !== 'normal').length;
-        return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div
-              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
-              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+      {/* Top Organized Tabs (Data Management promoted to first position at the top) */}
+      <div
+        className={`p-1 rounded-xl border shadow-sm grid gap-1 ${
+          canShowDataManagement && canViewArchive
+            ? 'grid-cols-3'
+            : canShowDataManagement || canViewArchive
+            ? 'grid-cols-2'
+            : 'grid-cols-1'
+        }`}
+        style={{ backgroundColor: cardBg, borderColor: borderCol }}
+      >
+        {canShowDataManagement && (
+          <button
+            onClick={() => setActiveTab('data-management')}
+            className="px-1 py-1.5 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1 whitespace-nowrap overflow-hidden"
+            style={
+              activeTab === 'data-management'
+                ? { backgroundColor: accentColor, color: accentText }
+                : { backgroundColor: 'transparent', color: mutedCol }
+            }
+            data-keep-white={activeTab === 'data-management' ? 'true' : undefined}
+          >
+            <Database className="w-3 h-3 shrink-0" />
+            <span className="truncate">{isEn ? 'Data Mgmt' : 'إدارة البيانات'}</span>
+            <span
+              className="px-1 py-0.5 rounded-full text-[9px] font-bold tabular-nums shrink-0"
+              style={{
+                backgroundColor: activeTab === 'data-management' ? 'rgba(255,255,255,0.22)' : cardAltBg,
+                color: activeTab === 'data-management' ? accentText : accentColor,
+              }}
             >
-              <div>
-                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
-                  {isEn ? 'Archived Snapshots' : 'الجداول المؤرشفة'}
-                </div>
-                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5" style={{ color: textCol }}>
-                  {archivedTables.length}
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-                <Archive className="w-4 h-4" />
-              </div>
-            </div>
+              {customTables.length}
+            </span>
+          </button>
+        )}
 
-            <div
-              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
-              style={{ backgroundColor: cardBg, borderColor: borderCol }}
-            >
-              <div>
-                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
-                  {isEn ? 'Approved Reports' : 'التقارير المعتمدة'}
-                </div>
-                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5 text-emerald-400">
-                  {approvedCount} <span className="text-[11px] font-normal" style={{ color: mutedCol }}>/ {archivedTables.length}</span>
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-400">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div
-              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
-              style={{ backgroundColor: cardBg, borderColor: borderCol }}
-            >
-              <div>
-                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
-                  {isEn ? 'Operational Readings' : 'القراءات المسجلة'}
-                </div>
-                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5" style={{ color: accentColor }}>
-                  {readings.length}
-                </div>
-              </div>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div
-              className="p-3.5 rounded-2xl border shadow-sm flex items-center justify-between gap-2"
-              style={{ backgroundColor: cardBg, borderColor: borderCol }}
-            >
-              <div>
-                <div className="text-[11px] font-semibold" style={{ color: mutedCol }}>
-                  {isEn ? 'Warning & Critical' : 'قراءات تحذير وحرجة'}
-                </div>
-                <div className={`text-lg sm:text-xl font-black tabular-nums mt-0.5 ${abnormalReadingsCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                  {abnormalReadingsCount}
-                </div>
-              </div>
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${abnormalReadingsCount > 0 ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'}`}>
-                <AlertTriangle className="w-4 h-4" />
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Main Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
         {canViewArchive && (
           <button
             onClick={() => setActiveTab('archive')}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            className="px-1 py-1.5 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1 whitespace-nowrap overflow-hidden"
             style={
               activeTab === 'archive'
-                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+                ? { backgroundColor: accentColor, color: accentText }
+                : { backgroundColor: 'transparent', color: mutedCol }
             }
             data-keep-white={activeTab === 'archive' ? 'true' : undefined}
           >
-            <Archive className="w-4 h-4" />
-            <span>{isEn ? 'Daily Tables Archive (6 AM)' : 'أرشيف الجداول اليومية (6 صباحاً)'}</span>
+            <Archive className="w-3 h-3 shrink-0" />
+            <span className="truncate">{isEn ? 'Archive' : 'الأرشيف اليومي'}</span>
             <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+              className="px-1 py-0.5 rounded-full text-[9px] font-bold tabular-nums shrink-0"
               style={{
                 backgroundColor: activeTab === 'archive' ? 'rgba(255,255,255,0.22)' : cardAltBg,
                 color: activeTab === 'archive' ? accentText : accentColor,
@@ -575,18 +520,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {canViewArchive && (
           <button
             onClick={() => setActiveTab('readings')}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
+            className="px-1 py-1.5 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1 whitespace-nowrap overflow-hidden"
             style={
               activeTab === 'readings'
-                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
+                ? { backgroundColor: accentColor, color: accentText }
+                : { backgroundColor: 'transparent', color: mutedCol }
             }
             data-keep-white={activeTab === 'readings' ? 'true' : undefined}
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>{isEn ? 'All Readings Log' : 'السجل الشامل للقراءات'}</span>
+            <FileSpreadsheet className="w-3 h-3 shrink-0" />
+            <span className="truncate">{isEn ? 'Readings' : 'سجل القراءات'}</span>
             <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+              className="px-1 py-0.5 rounded-full text-[9px] font-bold tabular-nums shrink-0"
               style={{
                 backgroundColor: activeTab === 'readings' ? 'rgba(255,255,255,0.22)' : cardAltBg,
                 color: activeTab === 'readings' ? accentText : accentColor,
@@ -596,36 +541,88 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </span>
           </button>
         )}
-
-        {canShowDataManagement && (
-          <button
-            onClick={() => setActiveTab('data-management')}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-2"
-            style={
-              activeTab === 'data-management'
-                ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-                : { backgroundColor: cardBg, color: mutedCol, borderColor: borderCol }
-            }
-            data-keep-white={activeTab === 'data-management' ? 'true' : undefined}
-          >
-            <Database className="w-4 h-4" />
-            <span>{isEn ? 'Data Management' : 'إدارة البيانات'}</span>
-            <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
-              style={{
-                backgroundColor: activeTab === 'data-management' ? 'rgba(255,255,255,0.22)' : cardAltBg,
-                color: activeTab === 'data-management' ? accentText : accentColor,
-              }}
-            >
-              {customTables.length}
-            </span>
-          </button>
-        )}
       </div>
+
+      {/* Compact Archive Summary KPI Strip */}
+      {canViewArchive && activeTab !== 'data-management' && (() => {
+        const approvedCount = archivedTables.filter((a) => a.approved).length;
+        const abnormalReadingsCount = readings.filter((r) => r.status !== 'normal').length;
+        return (
+          <div className="grid grid-cols-2 gap-1.5">
+            <div
+              className="px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
+                  {isEn ? 'Archived' : 'المؤرشفة'}
+                </div>
+                <div className="text-sm font-black tabular-nums leading-tight" style={{ color: textCol }}>
+                  {archivedTables.length}
+                </div>
+              </div>
+              <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
+                <Archive className="w-3 h-3" />
+              </div>
+            </div>
+
+            <div
+              className="px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
+                  {isEn ? 'Approved' : 'المعتمدة'}
+                </div>
+                <div className="text-sm font-black tabular-nums leading-tight text-emerald-400">
+                  {approvedCount} <span className="text-[10px] font-normal" style={{ color: mutedCol }}>/ {archivedTables.length}</span>
+                </div>
+              </div>
+              <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-400">
+                <CheckCircle2 className="w-3 h-3" />
+              </div>
+            </div>
+
+            <div
+              className="px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
+                  {isEn ? 'Readings' : 'القراءات'}
+                </div>
+                <div className="text-sm font-black tabular-nums leading-tight" style={{ color: accentColor }}>
+                  {readings.length}
+                </div>
+              </div>
+              <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
+                <TrendingUp className="w-3 h-3" />
+              </div>
+            </div>
+
+            <div
+              className="px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-1.5"
+              style={{ backgroundColor: cardBg, borderColor: borderCol }}
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
+                  {isEn ? 'Alerts' : 'تحذير وحرج'}
+                </div>
+                <div className={`text-sm font-black tabular-nums leading-tight ${abnormalReadingsCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                  {abnormalReadingsCount}
+                </div>
+              </div>
+              <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${abnormalReadingsCount > 0 ? 'bg-amber-500/15 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'}`}>
+                <AlertTriangle className="w-3 h-3" />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {notice && (
         <div
-          className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+          className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 ${
             notice.type === 'success'
               ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-200'
               : 'bg-cyan-950/60 border-cyan-700/60 text-cyan-200'
@@ -656,145 +653,81 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           embedded
         />
       ) : activeTab === 'archive' ? (
-        <div className="space-y-4">
-          {/* Auto-archive 6 AM Info + Manual Trigger */}
+        <div className="space-y-2.5">
+          {/* Compact Auto-archive 6 AM Strip + Small Manual Trigger */}
           <div
-            className="p-4 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-3"
+            className="px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2"
             style={{ backgroundColor: cardBg, borderColor: borderCol }}
           >
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <div
-                className="p-2 rounded-xl shrink-0"
-                style={{ backgroundColor: `${accentColor}22`, color: accentColor }}
+                className="p-1 rounded-md shrink-0"
+                style={{ backgroundColor: `${accentColor}20`, color: accentColor }}
               >
-                <Clock className="w-5 h-5" />
+                <Clock className="w-3.5 h-3.5" />
               </div>
-              <div>
-                <div className="text-xs sm:text-sm font-bold" style={{ color: textCol }}>
-                  {isEn ? 'Automatic Daily Archive — 6:00 AM' : 'الأرشفة التلقائية اليومية — الساعة 6:00 صباحاً'}
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold leading-tight truncate" style={{ color: textCol }}>
+                  {isEn ? 'Auto Daily Archive — 6:00 AM' : 'الأرشفة التلقائية اليومية — 6:00 صباحاً'}
                 </div>
-                <p className="text-[11px] mt-0.5 leading-relaxed" style={{ color: mutedCol }}>
-                  {isEn
-                    ? 'Any table completing its 24-hour cycle at 6:00 AM is saved here automatically as a read-only record with entry timestamps and operator names, while department tables start a fresh day with the same structure.'
-                    : 'أي جدول يمر عليه 24 ساعة وتنتهي دورته اليومية عند الساعة 6:00 صباحاً يُحفظ تلقائياً هنا كنسخة للقراءة فقط مع وقت الإدخال واسم العضو، وتبدأ الجداول النشطة داخل الأقسام يوماً جديداً بنفس الهيكل.'}
-                </p>
               </div>
             </div>
 
             {canApproveArchive && (!confirmArchiveNow ? (
               <button
                 onClick={() => setConfirmArchiveNow(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold border transition shrink-0 flex items-center gap-1.5"
+                className="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition shrink-0 flex items-center gap-1"
                 style={{
                   backgroundColor: `${accentColor}1a`,
                   borderColor: `${accentColor}66`,
                   color: accentColor,
                 }}
               >
-                <Archive className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Archive Today Now' : 'أرشفة جداول اليوم الآن'}</span>
+                <Archive className="w-3 h-3" />
+                <span>{isEn ? 'Archive Now' : 'أرشفة اليوم الآن'}</span>
               </button>
             ) : (
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[11px] font-semibold" style={{ color: textCol }}>
-                  {isEn ? 'Archive and reset active tables?' : 'تأكيد الأرشفة وتصفير الجداول النشطة؟'}
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="text-[10px] font-semibold" style={{ color: textCol }}>
+                  {isEn ? 'Confirm?' : 'تأكيد؟'}
                 </span>
                 <button
                   onClick={handleManualArchive}
-                  className="btn-accent px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                  className="btn-accent px-2 py-0.5 rounded-md text-[10px] font-bold"
                   style={{ backgroundColor: accentColor, color: accentText }}
                   data-keep-white="true"
                 >
-                  {isEn ? 'Confirm' : 'تأكيد'}
+                  {isEn ? 'Yes' : 'نعم'}
                 </button>
                 <button
                   onClick={() => setConfirmArchiveNow(false)}
-                  className="px-3 py-1.5 rounded-lg text-[11px] border"
+                  className="px-2 py-0.5 rounded-md text-[10px] border"
                   style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
                 >
-                  {isEn ? 'Cancel' : 'إلغاء'}
+                  {isEn ? 'No' : 'لا'}
                 </button>
               </div>
             ))}
           </div>
 
-          {/* Archive Filters */}
-          <div
-            className="p-4 rounded-2xl border flex flex-wrap items-center gap-3"
-            style={{ backgroundColor: cardBg, borderColor: borderCol }}
-          >
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4" style={{ color: accentColor }} />
-              <select
-                value={archiveDeptFilter}
-                onChange={(e) => setArchiveDeptFilter(e.target.value)}
-                className="rounded-xl px-3 py-1.5 text-xs border focus:outline-none"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-              >
-                <option value="all">{isEn ? 'All Departments' : 'جميع الأقسام'}</option>
-                {departments.filter((d) => d.id !== 'design').map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {getDeptDisplayName(d, lang)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4" style={{ color: accentColor }} />
-              <select
-                value={archiveDayFilter}
-                onChange={(e) => setArchiveDayFilter(e.target.value)}
-                className="rounded-xl px-3 py-1.5 text-xs border focus:outline-none"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-              >
-                <option value="all">{isEn ? 'All Days' : 'جميع الأيام'}</option>
-                {availableDays.map((day) => (
-                  <option key={day} value={day}>
-                    {isEn ? `Day ${day}` : `يوم ${day}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="relative flex-1 min-w-[180px]">
-              <Search
-                className={`w-3.5 h-3.5 absolute top-1/2 -translate-y-1/2 ${isRtl ? 'right-3' : 'left-3'}`}
-                style={{ color: mutedCol }}
-              />
-              <input
-                type="text"
-                value={archiveSearch}
-                onChange={(e) => setArchiveSearch(e.target.value)}
-                placeholder={isEn ? 'Search by table or department...' : 'بحث باسم الجدول أو القسم...'}
-                className={`w-full rounded-xl py-1.5 text-xs border focus:outline-none ${isRtl ? 'pr-8 pl-3' : 'pl-8 pr-3'}`}
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-              />
-            </div>
-
-            <div className={`text-xs ${isRtl ? 'mr-auto' : 'ml-auto'}`} style={{ color: mutedCol }}>
-              {isEn ? `${filteredArchives.length} archived table(s)` : `${filteredArchives.length} جدول مؤرشف`}
-            </div>
-          </div>
-
           {/* Archived Tables List */}
           {filteredArchives.length === 0 ? (
             <div
-              className="p-10 rounded-2xl border border-dashed text-center space-y-2"
+              className="p-6 rounded-xl border border-dashed text-center space-y-1.5"
               style={{ backgroundColor: cardBg, borderColor: borderCol }}
             >
-              <Archive className="w-10 h-10 mx-auto opacity-40" style={{ color: accentColor }} />
-              <div className="text-sm font-bold" style={{ color: textCol }}>
+              <Archive className="w-8 h-8 mx-auto opacity-40" style={{ color: accentColor }} />
+              <div className="text-xs font-bold" style={{ color: textCol }}>
                 {isEn ? 'No archived tables yet' : 'لا توجد جداول في الأرشيف حالياً'}
               </div>
-              <p className="text-xs max-w-md mx-auto" style={{ color: mutedCol }}>
+              <p className="text-[11px] max-w-md mx-auto" style={{ color: mutedCol }}>
                 {isEn
-                  ? 'Tables appear here automatically after 24 hours at 6:00 AM, or when you click "Archive Today Now".'
-                  : 'تظهر هنا تلقائياً جميع الجداول بعد مرور 24 ساعة عند الساعة 6:00 صباحاً، أو عند الضغط على "أرشفة جداول اليوم الآن".'}
+                  ? 'Tables appear here automatically after 24 hours at 6:00 AM, or when you click "Archive Now".'
+                  : 'تظهر هنا تلقائياً جميع الجداول بعد مرور 24 ساعة عند الساعة 6:00 صباحاً، أو عند الضغط على "أرشفة اليوم الآن".'}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
               {filteredArchives.map((arch) => {
                 const safeCols = Array.isArray(arch.columns) ? arch.columns : [];
                 const safeRows = Array.isArray(arch.rows) ? arch.rows : [];
@@ -809,14 +742,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 return (
                   <div
                     key={arch.id}
-                    className="p-4 rounded-2xl border shadow-sm space-y-3 transition"
+                    className="p-2.5 sm:p-3 rounded-xl border shadow-sm space-y-2 transition"
                     style={{ backgroundColor: cardBg, borderColor: borderCol }}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1 mb-1">
                           <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-bold border"
+                            className="px-1.5 py-0.5 rounded-full text-[9px] font-bold border"
                             style={{
                               backgroundColor: `${accentColor}22`,
                               borderColor: `${accentColor}55`,
@@ -826,52 +759,52 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             {localizedDept}
                           </span>
                           <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                            className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold border"
                             style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
                           >
                             {isEn ? `Day ${arch.operationalDay}` : `يوم ${arch.operationalDay}`}
                           </span>
                           {arch.approved && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500">
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>{isEn ? `Approved — ${arch.approvedBy || 'Admin'}` : `معتمد — ${arch.approvedBy || 'مسؤول'}`}</span>
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500">
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              <span>{isEn ? 'Approved' : 'معتمد'}</span>
                             </span>
                           )}
                         </div>
-                        <h4 className="font-bold text-sm truncate" style={{ color: textCol }} title={arch.title}>
+                        <h4 className="font-bold text-xs truncate" style={{ color: textCol }} title={arch.title}>
                           {arch.title}
                         </h4>
-                        <div className="text-[11px] mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5" style={{ color: mutedCol }}>
+                        <div className="text-[10px] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" style={{ color: mutedCol }}>
                           <span>
                             {readingsCount}{' '}
-                            {isEn ? (rowParam ? 'reading col(s)' : 'reading(s)') : rowParam ? 'عمود قراءة' : 'قراءة'}
+                            {isEn ? (rowParam ? 'col(s)' : 'row(s)') : rowParam ? 'عمود قراءة' : 'قراءة'}
                           </span>
+                          <span>•</span>
                           <span>
-                            {isEn ? 'Archived:' : 'أُرشف:'}{' '}
                             {new Date(arch.archivedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}
                           </span>
                         </div>
                       </div>
-                      <Lock className="w-4 h-4 shrink-0 opacity-60" style={{ color: mutedCol }} />
+                      <Lock className="w-3.5 h-3.5 shrink-0 opacity-50" style={{ color: mutedCol }} />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: borderCol }}>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t" style={{ borderColor: borderCol }}>
                       <button
                         onClick={() => setPreviewArchive(arch)}
-                        className="btn-accent px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 hover:opacity-90"
+                        className="btn-accent px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 hover:opacity-90"
                         style={{ backgroundColor: accentColor, color: accentText }}
                         data-keep-white="true"
                       >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'View Table' : 'عرض الجدول'}</span>
+                        <Eye className="w-3 h-3" />
+                        <span>{isEn ? 'View' : 'عرض الجدول'}</span>
                       </button>
 
                       {!arch.approved && canApproveArchive && onApproveArchivedTable && (
                         <button
                           onClick={() => onApproveArchivedTable(arch.id)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-600/50 bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 flex items-center gap-1"
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold border border-emerald-600/50 bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 flex items-center gap-1"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3 h-3" />
                           <span>{isEn ? 'Approve' : 'اعتماد'}</span>
                         </button>
                       )}
@@ -885,28 +818,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                               safeRows
                             )
                           }
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-700/50 bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 flex items-center gap-1"
+                          className="px-2 py-1 rounded-lg text-[11px] font-semibold border border-emerald-700/50 bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 flex items-center gap-1"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-3 h-3" />
                           <span>{isEn ? 'Excel' : 'إكسل'}</span>
                         </button>
                       )}
 
                       {canDeleteArchive && (confirmDeleteId === arch.id ? (
-                        <div className={`flex items-center gap-1.5 ${isRtl ? 'mr-auto' : 'ml-auto'}`}>
+                        <div className={`flex items-center gap-1 ${isRtl ? 'mr-auto' : 'ml-auto'}`}>
                           <button
                             onClick={() => {
                               onDeleteArchivedTable(arch.id);
                               setConfirmDeleteId(null);
                             }}
-                            className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-600 text-white"
+                            className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-600 text-white"
                             data-keep-white="true"
                           >
-                            {isEn ? 'Delete' : 'حذف نهائي'}
+                            {isEn ? 'Delete' : 'حذف'}
                           </button>
                           <button
                             onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-1 rounded-lg text-[10px] border"
+                            className="px-1.5 py-0.5 rounded-md text-[10px] border"
                             style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
                           >
                             {isEn ? 'Cancel' : 'إلغاء'}
@@ -915,11 +848,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       ) : (
                         <button
                           onClick={() => setConfirmDeleteId(arch.id)}
-                          className={`p-1.5 rounded-lg border text-rose-500 hover:opacity-80 ${isRtl ? 'mr-auto' : 'ml-auto'}`}
+                          className={`p-1 rounded-lg border text-rose-500 hover:opacity-80 ${isRtl ? 'mr-auto' : 'ml-auto'}`}
                           style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
                           title={isEn ? 'Delete from archive' : 'حذف من الأرشيف'}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       ))}
                     </div>

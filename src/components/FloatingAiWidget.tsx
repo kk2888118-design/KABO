@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Sparkles, Bot, X, Send, Loader2, Camera, ImagePlus, Trash2, Paperclip, FileText } from 'lucide-react';
+import { Sparkles, Bot, X, Send, Loader2, Trash2, Paperclip, FileText, Brain } from 'lucide-react';
 import { Department, MeterReading } from '../types';
 import { Lang } from '../utils/i18n';
 import { ThemeOption } from './SettingsView';
@@ -9,6 +9,8 @@ interface FloatingAiWidgetProps {
   readings: MeterReading[];
   activeTheme: ThemeOption;
   aiEnabled?: boolean;
+  plantContextPayload?: Record<string, unknown>;
+  onOpenAiTraining?: () => void;
   lang?: Lang;
 }
 
@@ -25,6 +27,8 @@ export const FloatingAiWidget: React.FC<FloatingAiWidgetProps> = ({
   readings,
   activeTheme,
   aiEnabled = true,
+  plantContextPayload,
+  onOpenAiTraining,
   lang = 'ar',
 }) => {
   if (!aiEnabled) return null;
@@ -129,7 +133,12 @@ export const FloatingAiWidget: React.FC<FloatingAiWidgetProps> = ({
                 fileName: currentAttachment.name,
               }
             : undefined,
-          contextData: { departmentsCount: departments.length, readingsCount: readings.length, language: lang },
+          contextData: {
+            departmentsCount: departments.length,
+            readingsCount: readings.length,
+            language: lang,
+            ...(plantContextPayload || {}),
+          },
         }),
       });
       const data = await res.json();
@@ -163,26 +172,28 @@ export const FloatingAiWidget: React.FC<FloatingAiWidgetProps> = ({
         className="hidden"
       />
 
-      {/* Floating Trigger Button */}
-      <div className="fixed bottom-6 end-6 z-50">
-        <button
-          onClick={() => setIsOpen((prev) => !prev)}
-          data-keep-white="true"
-          className="w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white transition-all transform hover:scale-110 active:scale-95 group relative"
-          style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
-          title={isEn ? 'Ask AI Assistant' : 'المساعد الذكي وتحليل الصور'}
-        >
-          <Sparkles className="w-6 h-6 animate-pulse" />
-          <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 rounded-full border-2 border-white animate-ping" />
-          <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 rounded-full border-2 border-white" />
-        </button>
+      {/* Floating Trigger Button (constrained cleanly inside mobile shell) */}
+      <div className="fixed bottom-3.5 inset-x-0 z-40 pointer-events-none flex justify-center">
+        <div className="w-full max-w-[430px] px-3 flex justify-end">
+          <button
+            onClick={() => setIsOpen((prev) => !prev)}
+            data-keep-white="true"
+            className="pointer-events-auto w-11 h-11 rounded-full shadow-xl flex items-center justify-center text-white transition-all transform hover:scale-105 active:scale-95 group relative"
+            style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+            title={isEn ? 'Ask AI Assistant' : 'المساعد الذكي وتحليل الصور'}
+          >
+            <Sparkles className="w-5 h-5 animate-pulse" />
+            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white animate-ping" />
+            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white" />
+          </button>
+        </div>
       </div>
 
       {/* Floating Chat Modal / Drawer */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-end sm:p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-3 bg-black/55 backdrop-blur-xs animate-fadeIn">
           <div
-            className="w-full sm:w-[440px] h-[560px] sm:h-[640px] rounded-t-3xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden transition-all"
+            className="w-full max-w-[420px] h-[74vh] max-h-[540px] rounded-t-2xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden transition-all"
             style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
           >
             {/* Header */}
@@ -207,13 +218,34 @@ export const FloatingAiWidget: React.FC<FloatingAiWidgetProps> = ({
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-xl border hover:opacity-80 transition"
-                style={{ borderColor: activeTheme.border, color: activeTheme.text }}
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onOpenAiTraining && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      onOpenAiTraining();
+                    }}
+                    className="px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 hover:opacity-85 transition"
+                    style={{
+                      backgroundColor: `${activeTheme.accent}18`,
+                      borderColor: `${activeTheme.accent}55`,
+                      color: activeTheme.accent,
+                    }}
+                    title={isEn ? 'AI Training & Plant Report' : 'تدريب المساعد وتقرير المحطة'}
+                  >
+                    <Brain className="w-3 h-3" />
+                    <span>{isEn ? 'Train / Report' : 'تدريب / تقرير'}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setIsOpen(false)}
+                  className="p-1.5 rounded-xl border hover:opacity-80 transition"
+                  style={{ borderColor: activeTheme.border, color: activeTheme.text }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Messages */}

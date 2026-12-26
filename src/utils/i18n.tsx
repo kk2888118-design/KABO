@@ -84,6 +84,7 @@ export function getRoleDisplayName(role: string, lang: Lang): string {
       case 'electrical_engineer': return 'Electrical Engineer';
       case 'operator': return 'Operator';
       case 'technician': return 'Technician';
+      case 'guest': return 'Guest';
       default: return 'Team Member';
     }
   }
@@ -96,6 +97,7 @@ export function getRoleDisplayName(role: string, lang: Lang): string {
     case 'electrical_engineer': return 'مهندس كهرباء';
     case 'operator': return 'مشغل';
     case 'technician': return 'فني';
+    case 'guest': return 'ضيف';
     default: return 'عضو فريق';
   }
 }
@@ -260,6 +262,8 @@ const PERM_INFO_EN: Record<string, { label: string; description: string }> = {
   'departments.view_own_only': { label: 'View Own Department Only', description: 'Restrict member to their assigned primary department only (overridden by View All Departments).' },
   'departments.manage': { label: 'Manage Departments (Merge & Rename)', description: 'Rename departments and merge multiple departments while moving readings, tables, alerts, and staff.' },
   'departments.image': { label: 'Upload & Change Unit Images', description: 'Add, replace, or remove a custom image next to each unit or department name (Founder by default).' },
+  'ai.training': { label: 'AI Assistant Training & Plant Report', description: 'Access the AI Training Center, add lessons, link departments and control screens, and send station status reports (Founder by default).' },
+  'founder.view': { label: 'View Founder Account & Info (Founder-Only Grant)', description: 'No user can see the Founder account, personal details, or activity logs unless explicitly granted by the Founder.' },
 };
 
 export function getPermDisplayInfo(
@@ -284,6 +288,7 @@ const ROLE_DESC_EN: Record<string, string> = {
   operator: 'View and submit daily shift readings within assigned departments.',
   technician: 'Record and edit operational & maintenance readings within assigned departments.',
   member: 'View daily readings and submit shift entries only.',
+  guest: 'Read-only access to view assigned departments and reports with no editing.',
 };
 
 const SYSTEM_ROLE_IDS = [
@@ -296,6 +301,7 @@ const SYSTEM_ROLE_IDS = [
   'operator',
   'technician',
   'member',
+  'guest',
 ];
 
 export function getRoleDisplayInfo(

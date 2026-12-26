@@ -3,8 +3,6 @@ import { Department, PermissionKey } from '../types';
 import { ThemeOption } from './SettingsView';
 import { Lang, TEXTS } from '../utils/i18n';
 import {
-  Wrench,
-  Zap,
   Sparkles,
   FileSpreadsheet,
   Settings as SettingsIcon,
@@ -13,7 +11,8 @@ import {
   Home,
   X,
   BookOpen,
-  AlertTriangle,
+  UserCircle,
+  Brain,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -25,6 +24,11 @@ interface SidebarProps {
   activeTheme?: ThemeOption;
   userPermissions?: Set<PermissionKey>;
   canViewDesign?: boolean;
+  canViewSettings?: boolean;
+  canTrainAi?: boolean;
+  isFounder?: boolean;
+  userAvatar?: string;
+  userName?: string;
   lang?: Lang;
   onCloseMobile?: () => void;
 }
@@ -35,6 +39,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeDepartmentId,
   activeTheme,
   userPermissions,
+  canViewSettings,
+  canTrainAi,
+  isFounder,
+  userAvatar,
+  userName,
   lang = 'ar',
   onCloseMobile,
 }) => {
@@ -51,12 +60,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`w-64 ${isRtl ? 'border-l' : 'border-r'} border-slate-800 text-slate-300 flex flex-col h-full lg:h-[calc(100vh-3.75rem)] overflow-y-auto text-xs transition-colors duration-300`}
+      className={`w-60 ${isRtl ? 'border-l' : 'border-r'} border-slate-800 text-slate-300 flex flex-col h-full overflow-y-auto text-xs transition-colors duration-300`}
       style={{ backgroundColor: cardBg }}
     >
       {/* Mobile Drawer Header (prevents top menu items from being hidden) */}
       <div
-        className="lg:hidden sticky top-0 z-10 flex items-center justify-between px-3 py-3 border-b border-slate-800 shrink-0"
+        className="sticky top-0 z-10 flex items-center justify-between px-3 py-2.5 border-b border-slate-800 shrink-0"
         style={{ backgroundColor: cardBg }}
       >
         <div className="flex items-center gap-2">
@@ -119,57 +128,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
-            onClick={() => onSelectView('maintenance')}
-            data-keep-white={activeView === 'maintenance' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'maintenance'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'maintenance' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-amber-400" />
-              <span>{lang === 'en' ? 'Maintenance & CIP' : 'الصيانة والـ CIP'}</span>
-            </div>
-            <NavChevron className="w-3.5 h-3.5 opacity-60" />
-          </button>
-
-          <button
-            onClick={() => onSelectView('work-orders')}
-            data-keep-white={activeView === 'work-orders' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'work-orders'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'work-orders' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-orange-400" />
-              <span>{lang === 'en' ? 'Fault Tickets' : 'بلاغات الأعطال'}</span>
-            </div>
-            <NavChevron className="w-3.5 h-3.5 opacity-60" />
-          </button>
-
-          <button
-            onClick={() => onSelectView('energy-cost')}
-            data-keep-white={activeView === 'energy-cost' ? 'true' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
-              activeView === 'energy-cost'
-                ? 'text-white shadow-md'
-                : 'hover:bg-slate-800/80 text-slate-300'
-            }`}
-            style={activeView === 'energy-cost' ? { backgroundColor: accentColor, color: accentText } : {}}
-          >
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-yellow-400" />
-              <span>{lang === 'en' ? 'Energy & Cost' : 'الطاقة والتكلفة'}</span>
-            </div>
-            <NavChevron className="w-3.5 h-3.5 opacity-60" />
-          </button>
-
-          <button
             onClick={() => onSelectView('library')}
             data-keep-white={activeView === 'library' ? 'true' : undefined}
             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
@@ -186,7 +144,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <NavChevron className="w-3.5 h-3.5 opacity-60" />
           </button>
 
-          {(can('settings.view') || can('settings.manage') || can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') || can('system.backup')) && (
+          {(canTrainAi ?? (Boolean(isFounder) || can('ai.training'))) && (
+            <button
+              onClick={() => onSelectView('ai-training')}
+              data-keep-white={activeView === 'ai-training' ? 'true' : undefined}
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+                activeView === 'ai-training'
+                  ? 'text-white shadow-md'
+                  : 'hover:bg-slate-800/80 text-slate-300'
+              }`}
+              style={activeView === 'ai-training' ? { backgroundColor: accentColor, color: accentText } : {}}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Brain className="w-4 h-4 shrink-0" style={{ color: activeView === 'ai-training' ? accentText : '#c084fc' }} />
+                <span className="truncate">
+                  {lang === 'en' ? 'AI Training & Plant Report' : 'تدريب المساعد وتقرير المحطة'}
+                </span>
+              </div>
+              <NavChevron className="w-3.5 h-3.5 opacity-60 shrink-0" />
+            </button>
+          )}
+
+          <button
+            onClick={() => onSelectView('profile')}
+            data-keep-white={activeView === 'profile' ? 'true' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg font-medium transition ${
+              activeView === 'profile'
+                ? 'text-white shadow-md'
+                : 'hover:bg-slate-800/80 text-slate-300'
+            }`}
+            style={activeView === 'profile' ? { backgroundColor: accentColor, color: accentText } : {}}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {userAvatar ? (
+                <img
+                  src={userAvatar}
+                  alt={userName || 'Profile'}
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <UserCircle
+                  className="w-4 h-4 shrink-0"
+                  style={{ color: activeView === 'profile' ? accentText : '#a78bfa' }}
+                />
+              )}
+              <span className="truncate">{lang === 'en' ? 'My Profile' : 'الملف الشخصي'}</span>
+            </div>
+            <NavChevron className="w-3.5 h-3.5 opacity-60 shrink-0" />
+          </button>
+
+          {(isFounder || canViewSettings || can('settings.view') || can('settings.manage') || can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage') || can('system.backup')) && (
             <button
               onClick={() => onSelectView('settings')}
               data-keep-white={activeView === 'settings' || activeView === 'users' || activeView === 'backup' ? 'true' : undefined}

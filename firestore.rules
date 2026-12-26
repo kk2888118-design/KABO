@@ -35,12 +35,59 @@ service cloud.firestore {
     function isAdmin() {
       return isVerified() && (
         request.auth.token.email == 'kk2888118@gmail.com' ||
+        (request.auth.token.email_verified == true && request.auth.token.email.lower() == 'kaboo200@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isOwnerResource() {
       return isVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    function hasActivePlantLink() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/plantAuthLinks/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/plantAuthLinks/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function plantLinkData() {
+      return get(/databases/$(database)/documents/plantAuthLinks/$(request.auth.uid)).data;
+    }
+
+    function hasAllDepartmentsRole() {
+      return hasActivePlantLink() && (
+        plantLinkData().role in ['founder', 'manager'] ||
+        (
+          exists(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)) &&
+          'departments.view_all' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions
+        )
+      );
+    }
+
+    function canAccessPlantDepartment(deptId) {
+      return hasActivePlantLink() && (
+        hasAllDepartmentsRole() ||
+        deptId == 'all' ||
+        (plantLinkData().departmentId != '' && deptId == plantLinkData().departmentId) ||
+        deptId in plantLinkData().allowedDepartmentIds
+      );
+    }
+
+    function canWritePlantReadings() {
+      return hasActivePlantLink() && (
+        plantLinkData().role in ['founder', 'manager', 'dept_head', 'shift_supervisor', 'supervisor', 'electrical_engineer', 'operator', 'technician', 'member'] ||
+        (
+          exists(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)) && (
+            'data.create' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions ||
+            'data.edit' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions ||
+            'inventory.manage' in get(/databases/$(database)/documents/plantRoles/$(plantLinkData().role)).data.permissions
+          )
+        )
+      );
+    }
+
+    function isNotGuest() {
+      return isAdmin() || !hasActivePlantLink() || plantLinkData().role != 'guest';
     }
 
     // ---- Entity Validation Blueprints (no existing()/diff() inside helpers) ----
@@ -50,6 +97,20 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.grantedAt == request.time;
+    }
+
+    function isValidPlantAuthLink(data) {
+      return data.keys().hasAll(['uid', 'plantUserId', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'plantUserId', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'status', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.plantUserId) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 64 &&
+        data.departmentId is string && data.departmentId.size() <= 64 &&
+        data.allowedDepartmentIds is list && data.allowedDepartmentIds.size() <= 60 &&
+        (data.allowedDepartmentIds.size() == 0 || (data.allowedDepartmentIds[0] is string && data.allowedDepartmentIds[0].size() <= 64)) &&
+        data.status in ['active', 'disabled'] &&
+        data.updatedAt == request.time;
     }
 
     function isValidDepartment(data) {
@@ -171,7 +232,7 @@ service cloud.firestore {
 
     function isValidPlantUser(data) {
       return data.keys().hasAll(['id', 'name', 'email', 'role', 'title', 'status', 'ownerId', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'ownerId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'authUid', 'pendingApproval', 'ownerId', 'updatedAt']) &&
         isValidId(data.id) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
         data.email is string && data.email.size() <= 200 &&
@@ -190,6 +251,8 @@ service cloud.firestore {
         (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 260 && data.passwordHash.matches('^pbkdf2\\$[0-9a-fA-F]{16,64}\\$[0-9a-fA-F]{64}$'))) &&
         (!('passwordUpdatedAt' in data) || (data.passwordUpdatedAt is string && data.passwordUpdatedAt.size() <= 64)) &&
         (!('passwordResetRequested' in data) || data.passwordResetRequested is bool) &&
+        (!('authUid' in data) || isValidId(data.authUid)) &&
+        (!('pendingApproval' in data) || data.pendingApproval is bool) &&
         isValidId(data.ownerId) &&
         data.updatedAt == request.time;
     }
@@ -267,10 +330,66 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
+    match /plantAuthLinks/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isVerified() && isValidPlantAuthLink(incoming()) &&
+        incoming().uid == uid &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == uid &&
+            exists(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)) &&
+            get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.status == 'active' &&
+            (
+              ('authUid' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.authUid == request.auth.uid) ||
+              (
+                request.auth.token.email is string &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.email is string &&
+                (
+                  get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.email == request.auth.token.email.lower() ||
+                  get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.email == request.auth.token.email
+                )
+              )
+            ) &&
+            incoming().role == get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.role &&
+            incoming().status == get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.status &&
+            (
+              (!('departmentId' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data) && incoming().departmentId == '') ||
+              (
+                'departmentId' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.departmentId == null &&
+                incoming().departmentId == ''
+              ) ||
+              (
+                'departmentId' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.departmentId is string &&
+                incoming().departmentId == get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.departmentId
+              )
+            ) &&
+            (
+              (!('allowedDepartmentIds' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data) && incoming().allowedDepartmentIds.size() == 0) ||
+              (
+                'allowedDepartmentIds' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.allowedDepartmentIds == null &&
+                incoming().allowedDepartmentIds.size() == 0
+              ) ||
+              (
+                'allowedDepartmentIds' in get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data &&
+                get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.allowedDepartmentIds is list &&
+                incoming().allowedDepartmentIds == get(/databases/$(database)/documents/plantUsers/$(incoming().plantUserId)).data.allowedDepartmentIds
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
     match /plantDepartments/{deptId} {
-      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(deptId) && isVerified() && isValidDepartment(incoming()) &&
+      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(deptId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().id));
+      allow create: if isValidId(deptId) && isVerified() && isNotGuest() && isValidDepartment(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == deptId;
       allow update: if isValidId(deptId) && isVerified() && isValidDepartment(incoming()) &&
         incoming().id == existing().id &&
@@ -280,9 +399,9 @@ service cloud.firestore {
     }
 
     match /plantDepartmentMedia/{deptId} {
-      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(deptId) && isVerified() && isValidDepartmentMedia(incoming()) &&
+      allow get: if isValidId(deptId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(deptId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(deptId) && isVerified() && isNotGuest() && isValidDepartmentMedia(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().departmentId == deptId;
       allow update: if isValidId(deptId) && isVerified() && isValidDepartmentMedia(incoming()) &&
         incoming().departmentId == existing().departmentId &&
@@ -292,9 +411,9 @@ service cloud.firestore {
     }
 
     match /plantReadings/{readingId} {
-      allow get: if isValidId(readingId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(readingId) && isVerified() && isValidMeterReading(incoming()) &&
+      allow get: if isValidId(readingId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(readingId) && isVerified() && isNotGuest() && isValidMeterReading(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == readingId && incoming().createdAt == request.time;
       allow update: if isValidId(readingId) && isVerified() && isValidMeterReading(incoming()) &&
         incoming().id == existing().id &&
@@ -304,15 +423,16 @@ service cloud.firestore {
     }
 
     match /plantHandovers/{handoverId} {
-      allow get: if isValidId(handoverId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(handoverId) && isVerified() && isValidShiftHandover(incoming()) &&
+      allow get: if isValidId(handoverId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(handoverId) && isVerified() && isNotGuest() && isValidShiftHandover(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == handoverId &&
         incoming().status == 'pending' && incoming().createdAt == request.time;
       allow update: if isValidId(handoverId) && isVerified() && isValidShiftHandover(incoming()) &&
         incoming().ownerId == existing().ownerId && incoming().id == existing().id && incoming().createdAt == existing().createdAt &&
         (isAdmin() || (
-          isOwnerResource() &&
+          isNotGuest() &&
+          (isOwnerResource() || canAccessPlantDepartment(existing().departmentId)) &&
           existing().status != 'accepted' &&
           incoming().status == 'accepted' &&
           incoming().acceptedAt == request.time &&
@@ -322,9 +442,9 @@ service cloud.firestore {
     }
 
     match /plantMaintenance/{taskId} {
-      allow get: if isValidId(taskId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(taskId) && isVerified() && isValidMaintenanceTask(incoming()) &&
+      allow get: if isValidId(taskId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(taskId) && isVerified() && isNotGuest() && isValidMaintenanceTask(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == taskId;
       allow update: if isValidId(taskId) && isVerified() && isValidMaintenanceTask(incoming()) &&
         incoming().id == existing().id &&
@@ -334,9 +454,9 @@ service cloud.firestore {
     }
 
     match /plantInventory/{itemId} {
-      allow get: if isValidId(itemId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(itemId) && isVerified() && isValidInventoryItem(incoming()) &&
+      allow get: if isValidId(itemId) && (isOwnerResource() || isAdmin() || hasActivePlantLink());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || hasActivePlantLink());
+      allow create: if isValidId(itemId) && isVerified() && isNotGuest() && isValidInventoryItem(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == itemId;
       allow update: if isValidId(itemId) && isVerified() && isValidInventoryItem(incoming()) &&
         incoming().id == existing().id &&
@@ -346,9 +466,9 @@ service cloud.firestore {
     }
 
     match /plantAlerts/{alertId} {
-      allow get: if isValidId(alertId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(alertId) && isVerified() && isValidPlantAlert(incoming()) &&
+      allow get: if isValidId(alertId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(alertId) && isVerified() && isNotGuest() && isValidPlantAlert(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == alertId && incoming().createdAt == request.time;
       allow update: if isValidId(alertId) && isVerified() && isValidPlantAlert(incoming()) &&
         incoming().id == existing().id &&
@@ -358,9 +478,9 @@ service cloud.firestore {
     }
 
     match /plantMeta/{metaId} {
-      allow get: if isValidId(metaId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(metaId) && isVerified() && isValidPlantMeta(incoming()) &&
+      allow get: if isValidId(metaId) && (isOwnerResource() || isAdmin() || hasActivePlantLink());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || hasActivePlantLink());
+      allow create: if isValidId(metaId) && isVerified() && isNotGuest() && isValidPlantMeta(incoming()) &&
         incoming().ownerId == request.auth.uid;
       allow update: if isValidId(metaId) && isVerified() && isValidPlantMeta(incoming()) &&
         (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
@@ -369,21 +489,92 @@ service cloud.firestore {
     }
 
     match /plantUsers/{userId} {
-      allow get: if isValidId(userId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(userId) && isVerified() && (
+        isAdmin() ||
+        isOwnerResource() ||
+        ('authUid' in existing() && existing().authUid == request.auth.uid) ||
+        (request.auth.token.email is string && (
+          existing().email == request.auth.token.email.lower() ||
+          existing().email == request.auth.token.email
+        ))
+      );
+      allow list: if isVerified() && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid ||
+        ('authUid' in existing() && existing().authUid == request.auth.uid) ||
+        (request.auth.token.email is string && (
+          existing().email == request.auth.token.email.lower() ||
+          existing().email == request.auth.token.email
+        ))
+      );
       allow create: if isValidId(userId) && isVerified() && isValidPlantUser(incoming()) &&
-        incoming().ownerId == request.auth.uid && incoming().id == userId;
+        incoming().ownerId == request.auth.uid && incoming().id == userId &&
+        (
+          isAdmin() ||
+          (hasActivePlantLink() && plantLinkData().role in ['founder', 'manager']) ||
+          (
+            incoming().role == 'guest' &&
+            incoming().status == 'active' &&
+            (!('authUid' in incoming()) || incoming().authUid == request.auth.uid) &&
+            (!('departmentId' in incoming()) || incoming().departmentId == '') &&
+            (!('allowedDepartmentIds' in incoming()) || incoming().allowedDepartmentIds.size() == 0) &&
+            (!('pendingApproval' in incoming()) || incoming().pendingApproval == true) &&
+            request.auth.token.email is string &&
+            incoming().email == request.auth.token.email.lower()
+          )
+        );
       allow update: if isValidId(userId) && isVerified() && isValidPlantUser(incoming()) &&
         incoming().id == existing().id &&
-        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'updatedAt'])));
-      allow delete: if isValidId(userId) && (isOwnerResource() || isAdmin());
+        (
+          isAdmin() ||
+          (
+            hasActivePlantLink() &&
+            plantLinkData().role in ['founder', 'manager'] &&
+            incoming().ownerId == existing().ownerId &&
+            isOwnerResource() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'departmentId', 'allowedDepartmentIds', 'title', 'avatar', 'phone', 'status', 'username', 'passwordHash', 'passwordUpdatedAt', 'passwordResetRequested', 'authUid', 'pendingApproval', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().role == existing().role &&
+            incoming().email == existing().email &&
+            incoming().ownerId == existing().ownerId &&
+            ('authUid' in existing()) && existing().authUid == request.auth.uid &&
+            incoming().authUid == existing().authUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'title', 'phone', 'username', 'avatar', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().role == existing().role &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().authUid == request.auth.uid &&
+            (
+              ('authUid' in existing() && existing().authUid == request.auth.uid) ||
+              (
+                (!('authUid' in existing()) || existing().authUid == '' || existing().authUid == null) &&
+                request.auth.token.email is string &&
+                (
+                  existing().email == request.auth.token.email.lower() ||
+                  existing().email == request.auth.token.email
+                )
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['authUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && (isAdmin() || (isOwnerResource() && isNotGuest()));
     }
 
     match /plantRoles/{roleId} {
-      allow get: if isValidId(roleId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(roleId) && isVerified() && isValidPlantRole(incoming()) &&
+      allow get: if isValidId(roleId) && (
+        isOwnerResource() ||
+        isAdmin() ||
+        (hasActivePlantLink() && (plantLinkData().role == roleId || hasAllDepartmentsRole()))
+      );
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || hasAllDepartmentsRole());
+      allow create: if isValidId(roleId) && isVerified() && isNotGuest() && isValidPlantRole(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == roleId;
       allow update: if isValidId(roleId) && isVerified() && isValidPlantRole(incoming()) &&
         incoming().id == existing().id &&
@@ -393,21 +584,34 @@ service cloud.firestore {
     }
 
     match /plantCustomTables/{tableId} {
-      allow get: if isValidId(tableId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(tableId) && isVerified() && isValidPlantCustomTable(incoming()) &&
+      allow get: if isValidId(tableId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().targetDepartmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().targetDepartmentId));
+      allow create: if isValidId(tableId) && isVerified() && isNotGuest() && isValidPlantCustomTable(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == tableId;
       allow update: if isValidId(tableId) && isVerified() && isValidPlantCustomTable(incoming()) &&
         incoming().id == existing().id &&
-        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetDepartmentId', 'columnsJson', 'rowsJson', 'operationalDay', 'entryMode', 'paramColId', 'unitColId', 'lockStructure', 'clientUpdatedAt', 'updatedAt'])));
+        (
+          isAdmin() ||
+          (
+            incoming().ownerId == existing().ownerId &&
+            isOwnerResource() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetDepartmentId', 'columnsJson', 'rowsJson', 'operationalDay', 'entryMode', 'paramColId', 'unitColId', 'lockStructure', 'clientUpdatedAt', 'updatedAt'])
+          ) ||
+          (
+            incoming().ownerId == existing().ownerId &&
+            incoming().targetDepartmentId == existing().targetDepartmentId &&
+            canAccessPlantDepartment(existing().targetDepartmentId) &&
+            canWritePlantReadings() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['columnsJson', 'rowsJson', 'operationalDay', 'clientUpdatedAt', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(tableId) && (isOwnerResource() || isAdmin());
     }
 
     match /plantArchivedTables/{archiveId} {
-      allow get: if isValidId(archiveId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(archiveId) && isVerified() && isValidPlantArchivedTable(incoming()) &&
+      allow get: if isValidId(archiveId) && (isOwnerResource() || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || canAccessPlantDepartment(existing().departmentId));
+      allow create: if isValidId(archiveId) && isVerified() && isNotGuest() && isValidPlantArchivedTable(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == archiveId;
       allow update: if isValidId(archiveId) && isVerified() && isValidPlantArchivedTable(incoming()) &&
         incoming().id == existing().id &&
@@ -417,14 +621,23 @@ service cloud.firestore {
     }
 
     match /plantAppState/{stateId} {
-      allow get: if isValidId(stateId) && (isOwnerResource() || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow create: if isValidId(stateId) && isVerified() && isValidPlantAppState(incoming()) &&
+      allow get: if isValidId(stateId) && (isOwnerResource() || isAdmin() || hasActivePlantLink());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin() || hasActivePlantLink());
+      allow create: if isValidId(stateId) && isVerified() && isNotGuest() && isValidPlantAppState(incoming()) &&
         incoming().ownerId == request.auth.uid && incoming().id == stateId;
       allow update: if isValidId(stateId) && isVerified() && isValidPlantAppState(incoming()) &&
         incoming().id == existing().id &&
-        (isAdmin() || (incoming().ownerId == existing().ownerId && isOwnerResource() &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'clientUpdatedAt', 'updatedAt'])));
+        (
+          isAdmin() ||
+          (
+            incoming().ownerId == existing().ownerId &&
+            (
+              isOwnerResource() ||
+              (hasActivePlantLink() && isNotGuest() && stateId in ['aiBrain', 'workOrders', 'libraryItems', 'auditLogs'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'clientUpdatedAt', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(stateId) && isAdmin();
     }
   }

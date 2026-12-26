@@ -6,6 +6,7 @@ import { Lang } from '../utils/i18n';
 interface AiAssistantProps {
   departments: Department[];
   readings: MeterReading[];
+  plantContextPayload?: Record<string, unknown>;
   lang?: Lang;
 }
 
@@ -29,7 +30,12 @@ const getWelcomeMessage = (lang: Lang) =>
     ? 'Welcome! I am the AI Assistant for the RO. KABO water desalination plant. I can help analyze meter readings, diagnose high-pressure alarms, salinity drift, and pump issues. You can also attach photos of meters or engineering files (.pdf, .csv, .txt) for instant analysis. How can I help you today?'
     : 'مرحباً بك! أنا مساعد الذكاء الاصطناعي الخبير لمحطة تحلية المياه RO. KABO. يمكنني تحليل قراءات العدادات، تشخيص أعطال الضغط العالي، ملوحة المياه، ومشاكل المضخات عبر الأقسام. يمكنك الآن أيضاً إرفاق صور العدادات أو الملفات الهندسية (.pdf, .csv, .txt) لتحليلها فوراً. كيف يمكنني مساعدتك اليوم؟';
 
-export const AiAssistant: React.FC<AiAssistantProps> = ({ departments, readings, lang = 'ar' }) => {
+export const AiAssistant: React.FC<AiAssistantProps> = ({
+  departments,
+  readings,
+  plantContextPayload,
+  lang = 'ar',
+}) => {
   const isEn = lang === 'en';
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: 'assistant', text: getWelcomeMessage(lang), isGreeting: true }
@@ -135,7 +141,12 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({ departments, readings,
                 fileName: currentAttachment.name,
               }
             : undefined,
-          contextData: { departmentsCount: departments.length, recentReadingsCount: readings.length, language: lang }
+          contextData: {
+            departmentsCount: departments.length,
+            recentReadingsCount: readings.length,
+            language: lang,
+            ...(plantContextPayload || {}),
+          }
         })
       });
       const data = await res.json();

@@ -24,7 +24,9 @@ export type PermissionKey =
   | 'departments.view_all'
   | 'departments.view_own_only'
   | 'departments.manage'
-  | 'departments.image';
+  | 'departments.image'
+  | 'ai.training'
+  | 'founder.view';
 
 export interface RoleDefinition {
   id: string;
@@ -61,6 +63,8 @@ export interface User {
   passwordHash?: string;
   passwordUpdatedAt?: string;
   passwordResetRequested?: boolean;
+  authUid?: string;
+  pendingApproval?: boolean;
 }
 
 export interface BrandingConfig {
@@ -146,11 +150,13 @@ export interface TableColumn {
   max?: number;
   recordedBy?: string;
   recordedAt?: string;
+  recordedUnit?: string;
 }
 
 export interface CustomTable {
   id: string;
   title: string;
+  description?: string;
   targetDepartmentId: string; // 'all', 'warehouse', or specific department id
   columns: TableColumn[];
   rows: Record<string, any>[]; // row data keyed by column id
@@ -162,6 +168,7 @@ export interface CustomTable {
   unitColId?: string; // optional column holding units when entryMode === 'rows'
   lockStructure?: boolean; // prevents operators from editing structure/parameter definitions
   updatedAt?: string; // ISO timestamp for cloud sync conflict resolution
+  ownerId?: string;
 }
 
 export interface ArchivedTableRecord {
@@ -178,6 +185,7 @@ export interface ArchivedTableRecord {
   approved?: boolean;
   approvedBy?: string;
   approvedAt?: string;
+  ownerId?: string;
 }
 
 export type ShiftType = 'morning' | 'evening' | 'night';
@@ -295,3 +303,82 @@ export interface EnergyCostConfig {
   targetSec: number; // target kWh/m3
 }
 
+export type AiLessonCategory =
+  | 'control_screen'
+  | 'calibration'
+  | 'cross_link'
+  | 'fault_rule'
+  | 'sop';
+
+export interface AiKnowledgeLesson {
+  id: string;
+  title: string;
+  category: AiLessonCategory;
+  departmentId: string; // 'all' or specific department id
+  content: string;
+  source: 'manual' | 'course' | 'self_learned' | 'control_screen_study';
+  confidence: number; // 0..100
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface AiScreenTagMapping {
+  tag: string;
+  meaning: string;
+  targetField?: string;
+  lastValue?: string;
+  unit?: string;
+  normalRange?: string;
+}
+
+export interface AiControlScreenProfile {
+  id: string;
+  screenName: string;
+  departmentId: string;
+  detectedTags: AiScreenTagMapping[];
+  visualNotes: string;
+  calibrationHints: string;
+  accuracyScore: number; // 0..100
+  trainedAt: string;
+  trainedBy: string;
+}
+
+export interface AiCourseProgress {
+  courseId: string;
+  title: string;
+  status: 'not_started' | 'completed';
+  score: number;
+  completedAt?: string;
+  keyLearnings: string[];
+}
+
+export interface StationDepartmentSummary {
+  departmentId: string;
+  departmentName: string;
+  status: 'normal' | 'warning' | 'critical';
+  keyMetrics: string;
+  note: string;
+}
+
+export interface StationStatusReport {
+  id: string;
+  generatedAt: string;
+  generatedBy: string;
+  overallStatus: 'normal' | 'warning' | 'critical';
+  healthScore: number;
+  executiveSummary: string;
+  crossDepartmentLinks: string[];
+  departmentSummaries: StationDepartmentSummary[];
+  criticalAlerts: string[];
+  recommendations: string[];
+  dispatchedToApp?: boolean;
+}
+
+export interface AiBrainState {
+  autoLearnEnabled: boolean;
+  lastSelfLearnAt?: string;
+  lessons: AiKnowledgeLesson[];
+  screenProfiles: AiControlScreenProfile[];
+  courses: Record<string, AiCourseProgress>;
+  reports: StationStatusReport[];
+}

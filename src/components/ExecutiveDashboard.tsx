@@ -26,6 +26,7 @@ import {
   BookOpen,
   QrCode,
   MessageCircle,
+  Brain,
 } from 'lucide-react';
 
 interface ExecutiveDashboardProps {
@@ -46,6 +47,7 @@ interface ExecutiveDashboardProps {
   canViewUsers?: boolean;
   canViewBackup?: boolean;
   canViewSettings?: boolean;
+  canTrainAi?: boolean;
   openWorkOrdersCount?: number;
   overdueMaintenanceCount?: number;
   pendingHandoversCount?: number;
@@ -96,6 +98,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   launcherLayout,
   canViewReports = true,
   canViewUsers = false,
+  canTrainAi = false,
   openWorkOrdersCount = 0,
   overdueMaintenanceCount = 0,
   pendingHandoversCount = 0,
@@ -418,26 +421,26 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const positiveTone = isLight ? '#047857' : '#34d399';
 
   const kpiHeader = (
-    <div className="space-y-3 text-xs">
-      {/* Welcome Banner - Compact */}
+    <div className="space-y-2.5 text-xs">
+      {/* Welcome Banner - Compact Mobile */}
       <div
-        className="p-3 rounded-xl border shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 transition-colors duration-300"
+        className="p-2.5 rounded-xl border shadow-sm flex flex-col items-start justify-between gap-2 transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 w-full">
           <div
-            className="w-9 h-9 rounded-lg flex items-center justify-center font-black text-xs shadow shrink-0"
+            className="w-8 h-8 rounded-lg flex items-center justify-center font-black text-xs shadow shrink-0"
             style={{ backgroundColor: accentColor, color: accentText }}
           >
             {currentUser.name.charAt(0)}
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-bold text-xs sm:text-sm" style={{ color: textCol }}>
+              <span className="font-bold text-xs truncate" style={{ color: textCol }}>
                 {currentUser.name}
               </span>
               <span
-                className="px-2 py-0.5 rounded text-[10px] font-bold border"
+                className="px-1.5 py-0.5 rounded text-[9px] font-bold border"
                 style={{
                   backgroundColor: isLight ? `${accentColor}16` : `${accentColor}22`,
                   borderColor: `${accentColor}55`,
@@ -447,16 +450,16 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 {currentUser.title}
               </span>
             </div>
-            <p className="text-[10px] mt-0.5" style={{ color: mutedCol }}>
+            <p className="text-[10px] mt-0.5 truncate" style={{ color: mutedCol }}>
               {t.dashSubtitle}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 w-full">
           {canViewReports && (
             <button
               onClick={() => onNavigate('reports')}
-              className="px-2.5 py-1.5 text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0 hover:opacity-90"
+              className="px-2 py-1 text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0 hover:opacity-90"
               style={{ backgroundColor: accentColor, color: accentText }}
             >
               <TrendingUp className="w-3 h-3" />
@@ -465,7 +468,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           )}
           <button
             onClick={() => onNavigate('library')}
-            className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+            className="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
           >
             <BookOpen className="w-3 h-3" />
             <span>{lang === 'en' ? 'Public Library' : 'المكتبة العامة'}</span>
@@ -473,7 +476,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           {canViewUsers && (
             <button
               onClick={() => onNavigate('users')}
-              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+              className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
             >
               <Users className="w-3 h-3" />
               <span>{t.usersPermissions}</span>
@@ -482,7 +485,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           {onOpenWhatsAppSummary && (
             <button
               onClick={onOpenWhatsAppSummary}
-              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
             >
               <MessageCircle className="w-3 h-3" />
               <span>{lang === 'en' ? 'WhatsApp' : 'ملخص واتساب'}</span>
@@ -491,7 +494,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           {onOpenQrCenter && (
             <button
               onClick={onOpenQrCenter}
-              className="px-2.5 py-1.5 border text-[10px] font-bold rounded-lg transition flex items-center gap-1 shrink-0 hover:opacity-90"
+              className="px-2 py-1 border text-[10px] font-bold rounded-lg transition flex items-center gap-1 shrink-0 hover:opacity-90"
               style={{
                 backgroundColor: cardAltBg,
                 borderColor: `${accentColor}77`,
@@ -502,13 +505,23 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <span>QR</span>
             </button>
           )}
+          {canTrainAi && (
+            <button
+              type="button"
+              onClick={() => onNavigate('ai-training')}
+              className="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold rounded-lg shadow transition flex items-center gap-1 shrink-0"
+            >
+              <Brain className="w-3 h-3" />
+              <span>{lang === 'en' ? 'AI Training & Report' : 'تدريب AI وتقرير المحطة'}</span>
+            </button>
+          )}
 
           {/* AI Assistant Quick Toggle Button on Home Page (Two Colors: Emerald for Open, Rose for Closed) */}
           {onToggleAi && (
             <button
               type="button"
               onClick={onToggleAi}
-              className={`px-2.5 py-1.5 text-[10px] font-bold rounded-lg shadow-sm transition flex items-center gap-1.5 shrink-0 border ${
+              className={`px-2 py-1 text-[10px] font-bold rounded-lg shadow-sm transition flex items-center gap-1 shrink-0 border ${
                 aiEnabled
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/50 shadow-emerald-700/20'
                   : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400/50 shadow-rose-900/20'
@@ -535,23 +548,23 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
       </div>
 
-      {/* KPI Cards Grid - Real Data from Deployed Tables */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+      {/* KPI Cards Grid - 2-Column Mobile Density */}
+      <div className="grid grid-cols-2 gap-2">
         <div
-          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
           style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+            <span className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
               {t.kpiProduction}
             </span>
-            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-              <Droplet className="w-3.5 h-3.5" />
+            <div className="p-1 rounded shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Droplet className="w-3 h-3" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
+          <div className="text-sm font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.production.value)}{' '}
-            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+            <span className="text-[9px] font-normal" style={{ color: mutedCol }}>
               {kpis.production.unit}
             </span>
           </div>
@@ -561,20 +574,20 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
 
         <div
-          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
           style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+            <span className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
               {t.kpiSalinity}
             </span>
-            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-              <Gauge className="w-3.5 h-3.5" />
+            <div className="p-1 rounded shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Gauge className="w-3 h-3" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
+          <div className="text-sm font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.salinity.value)}{' '}
-            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+            <span className="text-[9px] font-normal" style={{ color: mutedCol }}>
               {kpis.salinity.unit}
             </span>
           </div>
@@ -589,20 +602,20 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
 
         <div
-          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
           style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+            <span className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
               {t.kpiEnergy}
             </span>
-            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-              <Zap className="w-3.5 h-3.5" />
+            <div className="p-1 rounded shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <Zap className="w-3 h-3" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
+          <div className="text-sm font-black tabular-nums" style={{ color: textCol }}>
             {formatNum(kpis.energy.value)}{' '}
-            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+            <span className="text-[9px] font-normal" style={{ color: mutedCol }}>
               {kpis.energy.unit}
             </span>
           </div>
@@ -619,24 +632,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
 
         <div
-          className="p-3 rounded-xl border shadow-sm transition-colors duration-300"
+          className="p-2.5 rounded-xl border shadow-sm transition-colors duration-300"
           style={{ backgroundColor: cardBg, borderColor: borderCol }}
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-semibold" style={{ color: mutedCol }}>
+            <span className="text-[10px] font-semibold truncate" style={{ color: mutedCol }}>
               {t.kpiAlerts}
             </span>
-            <div className="p-1 rounded" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
-              <AlertTriangle className="w-3.5 h-3.5" />
+            <div className="p-1 rounded shrink-0" style={{ backgroundColor: `${accentColor}22`, color: accentColor }}>
+              <AlertTriangle className="w-3 h-3" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-black tabular-nums" style={{ color: textCol }}>
+          <div className="text-sm font-black tabular-nums" style={{ color: textCol }}>
             {activeAlerts.length}{' '}
-            <span className="text-[10px] font-normal" style={{ color: mutedCol }}>
+            <span className="text-[9px] font-normal" style={{ color: mutedCol }}>
               {t.alertWord}
             </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold" style={{ color: accentColor }}>
+          <div className="mt-0.5 flex items-center gap-0.5 text-[9px] font-semibold truncate" style={{ color: accentColor }}>
             <span>{t.maintenanceFollow}</span>
           </div>
         </div>

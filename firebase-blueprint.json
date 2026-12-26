@@ -174,10 +174,31 @@
         "passwordHash": { "type": "string", "maxLength": 260 },
         "passwordUpdatedAt": { "type": "string", "maxLength": 64 },
         "passwordResetRequested": { "type": "boolean" },
+        "authUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pendingApproval": { "type": "boolean" },
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "email", "role", "title", "status", "ownerId", "updatedAt"]
+    },
+    "PlantAuthLinkRecord": {
+      "title": "PlantAuthLinkRecord",
+      "description": "Verified Firebase Auth UID binding to a custom-ID plantUsers record for server-side RBAC and department enforcement.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plantUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "allowedDepartmentIds": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 }
+        },
+        "status": { "type": "string", "enum": ["active", "disabled"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "plantUserId", "email", "role", "departmentId", "allowedDepartmentIds", "status", "updatedAt"]
     },
     "PlantRoleRecord": {
       "title": "PlantRoleRecord",
@@ -246,7 +267,7 @@
     },
     "PlantAppStateRecord": {
       "title": "PlantAppStateRecord",
-      "description": "Compact bounded JSON document syncing remaining shared plant modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs).",
+      "description": "Compact bounded JSON document syncing remaining shared plant modules (workOrders, libraryItems, auditLogs, thresholds, energyConfig, branding, uiPrefs, aiBrain).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -297,7 +318,11 @@
     },
     "/plantUsers/{userId}": {
       "schema": { "$ref": "#/entities/PlantUserRecord" },
-      "description": "Application user accounts with PBKDF2 hashed passwords (PII isolated to owner/admin)."
+      "description": "Application user accounts with PBKDF2 hashed passwords and authUid binding (PII isolated to owner/admin/matched user)."
+    },
+    "/plantAuthLinks/{uid}": {
+      "schema": { "$ref": "#/entities/PlantAuthLinkRecord" },
+      "description": "Bound Firebase Auth UID -> custom plantUsers record RBAC mirror verified against plantUsers."
     },
     "/plantRoles/{roleId}": {
       "schema": { "$ref": "#/entities/PlantRoleRecord" },

@@ -23,6 +23,7 @@ interface WorkOrdersViewProps {
   onResolveOrder: (id: string, resolutionNotes: string) => void;
   onDeleteOrder: (id: string) => void;
   canManage: boolean;
+  canCreate?: boolean;
   activeTheme: ThemeOption;
   lang?: Lang;
 }
@@ -47,6 +48,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   onResolveOrder,
   onDeleteOrder,
   canManage,
+  canCreate = true,
   activeTheme,
   lang = 'ar',
 }) => {
@@ -168,20 +170,22 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow"
-          style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
-          data-keep-white="true"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{isEn ? 'Report Fault' : 'رفع بلاغ عطل جديد'}</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow"
+            style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+            data-keep-white="true"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isEn ? 'Report Fault' : 'رفع بلاغ عطل جديد'}</span>
+          </button>
+        )}
       </div>
 
       {/* Add Fault Form */}
-      {showForm && (
+      {canCreate && showForm && (
         <form
           onSubmit={handleSubmit}
           className="p-4 rounded-2xl border space-y-3 shadow-lg"

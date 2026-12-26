@@ -4,11 +4,8 @@ import {
   Plus,
   Trash2,
   FileSpreadsheet,
-  Sparkles,
   Edit3,
-  Save,
   Upload,
-  Loader2,
   Copy,
   CheckCircle2,
   AlertCircle,
@@ -18,15 +15,8 @@ import {
   RotateCcw,
   X,
   Search,
-  Lock,
   BookTemplate,
-  AlertTriangle,
   Eye,
-  Layers,
-  Tag,
-  Check,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -42,6 +32,7 @@ import {
 } from '../utils/tableTemplates';
 import { ThemeOption } from './SettingsView';
 import { Lang, getDeptDisplayName } from '../utils/i18n';
+import { ExcelTableDesignerModal } from './ExcelTableDesignerModal';
 
 interface DesignDepartmentViewProps {
   department: Department;
@@ -116,15 +107,13 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
   const [paramColId, setParamColId] = useState<string>('');
   const [unitColId, setUnitColId] = useState<string>('');
   const [lockStructure, setLockStructure] = useState<boolean>(false);
-  const [focusedFormulaColIdx, setFocusedFormulaColIdx] = useState<number | null>(null);
   const [columns, setColumns] = useState<TableColumn[]>([
-    { id: 'col_1', name: isEn ? 'Parameter / Item' : 'البيان / المعيار', type: 'text' },
-    { id: 'col_2', name: isEn ? 'Measured Value (1)' : 'القيمة المقاسة (1)', type: 'number' },
-    { id: 'col_3', name: isEn ? 'Reference Value (2)' : 'القيمة المرجعية (2)', type: 'number' },
+    { id: 'col_1', name: isEn ? 'Item / Unit Name' : 'اسم البند / الوحدة', type: 'text' },
+    { id: 'col_2', name: isEn ? 'First Reading' : 'القراءة الأولى', type: 'number' },
+    { id: 'col_3', name: isEn ? 'Second Reading' : 'القراءة الثانية', type: 'number' },
   ]);
   const [rows, setRows] = useState<Record<string, any>[]>([
-    { col_1: isEn ? 'Main Item 1' : 'العنصر الرئيسي 1', col_2: 50, col_3: 48 },
-    { col_1: isEn ? 'Main Item 2' : 'العنصر الرئيسي 2', col_2: 75, col_3: 70 },
+    { col_1: '', col_2: '', col_3: '' },
   ]);
 
   const [aiPrompt, setAiPrompt] = useState('');
@@ -190,7 +179,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
       setParamColId(cfg.paramColId || safeCols[0]?.id || '');
       setUnitColId(cfg.unitColId || '');
       setLockStructure(Boolean(tbl.lockStructure));
-      setFocusedFormulaColIdx(null);
       setColumns(safeCols);
       setRows(safeRows);
     } else {
@@ -206,13 +194,12 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
       setParamColId('col_1');
       setUnitColId('');
       setLockStructure(false);
-      setFocusedFormulaColIdx(null);
       setColumns([
-        { id: 'col_1', name: isEn ? 'Parameter / Item' : 'البيان / المعيار', type: 'text' },
-        { id: 'col_2', name: isEn ? 'Measured Value' : 'القيمة المقاسة', type: 'number' },
-        { id: 'col_3', name: isEn ? 'Result' : 'النتيجة', type: 'number', formula: 'col_2 * 1.05' },
+        { id: 'col_1', name: isEn ? 'Item / Unit Name' : 'اسم البند / الوحدة', type: 'text' },
+        { id: 'col_2', name: isEn ? 'First Reading' : 'القراءة الأولى', type: 'number' },
+        { id: 'col_3', name: isEn ? 'Second Reading' : 'القراءة الثانية', type: 'number' },
       ]);
-      setRows([{ col_1: isEn ? 'Unit A' : 'وحدة القياس A', col_2: 100, col_3: 105 }]);
+      setRows([{ col_1: '', col_2: '', col_3: '' }]);
     }
     setShowBuilder(true);
   };
@@ -661,15 +648,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
     setRows([...rows, applyFormulasToRow(newRow, columns)]);
   };
 
-  const handleUpdateCell = (rIdx: number, col: TableColumn, rawVal: string) => {
-    const val = col.type === 'number' ? (rawVal === '' ? '' : parseFloat(rawVal) || 0) : rawVal;
-    const updatedRows = rows.map((row, idx) => {
-      if (idx !== rIdx) return row;
-      return applyFormulasToRow({ ...row, [col.id]: val }, columns);
-    });
-    setRows(updatedRows);
-  };
-
   const handleSaveTable = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -683,10 +661,11 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
     const newTbl: CustomTable = {
       id: editingTable?.id || `tbl-${Date.now()}`,
       title: title.trim(),
+      ...(editingTable?.description ? { description: editingTable.description } : {}),
       targetDepartmentId: targetDeptId,
       columns: columns.map((c) => ({ ...c })),
       rows: computedRows,
-      createdBy: editingTable ? editingTable.createdBy : `${currentUser.name} (${isEn ? 'Design Dept.' : 'قسم التصميم'})`,
+      createdBy: editingTable ? editingTable.createdBy : `${currentUser.name} (${isEn ? 'Design Dept.' : 'إدارة البيانات'})`,
       createdAt: editingTable ? editingTable.createdAt : new Date().toISOString(),
       operationalDay:
         targetDeptId === 'warehouse'
@@ -714,7 +693,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
 
   const warehouseOnlyCount = customTables.filter((t) => t.targetDepartmentId === 'warehouse').length;
   const deployedCount = customTables.filter((t) => t.targetDepartmentId !== 'warehouse').length;
-  const sharedAllCount = customTables.filter((t) => t.targetDepartmentId === 'all').length;
   const getDeptTableCount = (deptId: string) =>
     customTables.filter((t) => t.targetDepartmentId === deptId).length;
 
@@ -733,11 +711,11 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
   });
 
   return (
-    <div className={embedded ? 'space-y-5 text-xs sm:text-sm' : 'max-w-7xl mx-auto p-3 sm:p-6 space-y-5 text-xs sm:text-sm'}>
+    <div className={embedded ? 'space-y-3.5 text-xs' : 'w-full p-3 space-y-3.5 text-xs'}>
       {/* Inline Notification Banner */}
       {notice && (
         <div
-          className={`fixed bottom-5 ${isRtl ? 'left-5' : 'right-5'} z-[60] flex items-center gap-2 px-4 py-3 rounded-xl border shadow-2xl text-xs font-bold ${
+          className={`fixed bottom-16 ${isRtl ? 'left-3 right-3' : 'left-3 right-3'} max-w-[400px] mx-auto z-[60] flex items-center gap-2 px-3 py-2.5 rounded-xl border shadow-2xl text-[11px] font-bold ${
             notice.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-700 text-emerald-200'
               : 'bg-rose-950/95 border-rose-700 text-rose-200'
@@ -748,7 +726,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
           ) : (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           )}
-          <span>{notice.message}</span>
+          <span className="flex-1">{notice.message}</span>
           <button onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100 mx-1">
             <X className="w-3.5 h-3.5" />
           </button>
@@ -757,170 +735,119 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
 
       {/* Header */}
       <div
-        className="p-5 sm:p-6 rounded-2xl border shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors duration-300"
-        style={{ backgroundColor: cardBg, borderColor: `${accentColor}44` }}
+        className="p-3.5 rounded-2xl border shadow-sm flex flex-col gap-3 transition-colors duration-300"
+        style={{ backgroundColor: cardBg, borderColor: borderCol }}
       >
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span
-              className="px-2.5 py-0.5 rounded-full text-xs font-semibold border flex items-center gap-1.5"
-              style={{
-                backgroundColor: `${accentColor}20`,
-                color: accentColor,
-                borderColor: `${accentColor}55`,
-              }}
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Archive • Data Management' : 'الأرشيف • إدارة البيانات'}</span>
-            </span>
+        <div className="space-y-1">
+          <div className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: accentColor }}>
+            <Archive className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Archive · Data Management' : 'الأرشيف · إدارة البيانات'}</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold" style={{ color: textCol }}>
-            {isEn ? 'Data Management & Table Warehouse' : 'إدارة البيانات ومخزن الجداول وتوزيعها على الأقسام'}
+          <h2 className="text-base font-bold" style={{ color: textCol }}>
+            {isEn ? 'Data Management & Tables' : 'إدارة البيانات ومخزن الجداول'}
           </h2>
-          <p className="text-xs sm:text-sm mt-1" style={{ color: mutedCol }}>
+          <p className="text-[11px] leading-relaxed" style={{ color: mutedCol }}>
             {isEn
-              ? 'Design, manage, or import any number of tables, keep them in Data Management, then deploy them directly to any department.'
-              : 'صمّم أو استورد أي عدد من الجداول وأدر بياناتها هنا، ثم اختر القسم الذي تريد إنزال الجدول (أو نسخة منه) إليه مباشرة.'}
+              ? 'Build your table step by step (columns, rows, Excel preview), or start from a ready template.'
+              : 'صمّم جدولك خطوة بخطوة بسهولة، أو اختر قالباً جاهزاً، ثم حدد القسم الذي سيظهر فيه للمشغلين.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-          <div
-            className="flex items-center gap-1.5 rounded-xl p-1 border"
-            style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-          >
-            <select
-              value={importTargetDeptId}
-              onChange={(e) => setImportTargetDeptId(e.target.value)}
-              className="bg-transparent text-xs px-2 py-1.5 focus:outline-none max-w-[165px]"
-              style={{ color: textCol }}
-              title={isEn ? 'Choose destination for imported table' : 'اختر مكان حفظ الجدول المستورد'}
-            >
-              <option value="warehouse">{isEn ? 'Warehouse (later)' : 'مخزن الجداول (لاحقاً)'}</option>
-              <option value="all">{isEn ? 'Deploy to all depts' : 'إنزال لجميع الأقسام'}</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} - {getDeptDisplayName(d, lang)}
-                </option>
-              ))}
-            </select>
-            <label
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-lg shadow transition cursor-pointer flex items-center gap-1.5 shrink-0"
-              data-keep-white="true"
-              style={{ color: '#ffffff' }}
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Import Excel' : 'استيراد Excel'}</span>
-              <input type="file" accept=".xlsx, .xls, .csv, .json" onChange={handleImportFile} className="hidden" />
-            </label>
-          </div>
-
+        <div className="grid grid-cols-2 gap-2 w-full">
           <button
-            type="button"
-            onClick={() => downloadSampleExcelTemplate('columns', lang)}
-            className="px-2.5 py-2 text-[11px] font-semibold rounded-xl border transition flex items-center gap-1.5 hover:opacity-90"
-            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-            title={isEn ? 'Download sample Excel file (Column-based readings)' : 'تحميل نموذج إكسل جاهز (نظام الأعمدة)'}
+            onClick={() => handleOpenBuilder(undefined, 'warehouse')}
+            className="col-span-2 btn-accent px-3.5 py-2.5 text-xs font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2 hover:opacity-90"
+            style={{ backgroundColor: accentColor, color: accentText }}
+            data-keep-white="true"
           >
-            <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{isEn ? 'Sample: Cols' : 'نموذج أعمدة'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => downloadSampleExcelTemplate('rows', lang)}
-            className="px-2.5 py-2 text-[11px] font-semibold rounded-xl border transition flex items-center gap-1.5 hover:opacity-90"
-            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-            title={isEn ? 'Download sample Excel file (Matrix / Parameters)' : 'تحميل نموذج إكسل جاهز (نظام المصفوفة)'}
-          >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{isEn ? 'Sample: Matrix' : 'نموذج مصفوفة'}</span>
+            <Plus className="w-4 h-4" />
+            <span>{isEn ? 'Create New Table (Step by Step)' : 'إنشاء جدول جديد (بخطوات واضحة)'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowTemplates((v) => !v)}
-            className="px-3 py-2 text-xs font-bold rounded-xl border transition flex items-center gap-1.5 hover:opacity-90"
+            className="px-3 py-2 text-[11px] font-bold rounded-xl border transition flex items-center justify-center gap-1.5 hover:opacity-90"
             style={
               showTemplates
-                ? { backgroundColor: `${accentColor}22`, borderColor: accentColor, color: accentColor }
+                ? { backgroundColor: `${accentColor}20`, borderColor: accentColor, color: accentColor }
                 : { backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }
             }
           >
-            <BookTemplate className="w-4 h-4" style={{ color: accentColor }} />
-            <span>{isEn ? 'Plant Templates' : 'قوالب جاهزة'}</span>
+            <BookTemplate className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span>{isEn ? 'Ready Templates' : 'قوالب جاهزة'}</span>
           </button>
 
-          <button
-            onClick={() => handleOpenBuilder(undefined, 'warehouse')}
-            className="btn-accent px-4 py-2.5 text-xs font-bold rounded-xl shadow-lg transition flex items-center gap-2 hover:opacity-90"
-            style={{ backgroundColor: accentColor, color: accentText }}
-            data-keep-white="true"
+          <label
+            className="px-3 py-2 text-[11px] font-bold rounded-xl border transition cursor-pointer flex items-center justify-center gap-1.5 hover:opacity-90"
+            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
           >
-            <Plus className="w-4 h-4" />
-            <span>{isEn ? 'Design New Table' : 'تصميم جدول جديد للمخزن'}</span>
-          </button>
+            <Upload className="w-3.5 h-3.5 text-emerald-500" />
+            <span>{isEn ? 'Import Excel' : 'استيراد Excel'}</span>
+            <input type="file" accept=".xlsx, .xls, .csv, .json" onChange={handleImportFile} className="hidden" />
+          </label>
         </div>
       </div>
 
       {/* Ready Plant Table Templates Drawer */}
       {showTemplates && (
         <div
-          className="p-4 sm:p-5 rounded-2xl border shadow-lg space-y-3 transition-colors duration-300"
+          className="p-3.5 rounded-2xl border shadow-sm space-y-3 transition-colors duration-300"
           style={{ backgroundColor: cardBg, borderColor: `${accentColor}55` }}
         >
-          <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: borderCol }}>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: borderCol }}>
+            <div className="flex items-center gap-1.5">
               <BookTemplate className="w-4 h-4" style={{ color: accentColor }} />
-              <h3 className="text-sm font-bold" style={{ color: textCol }}>
-                {isEn ? 'Ready-Made Desalination Plant Table Templates' : 'قوالب جداول محطة التحلية الجاهزة (بمعادلات وحدود تنبيه)'}
+              <h3 className="text-xs font-bold" style={{ color: textCol }}>
+                {isEn ? 'Ready Plant Table Templates' : 'قوالب جاهزة لأقسام المحطة'}
               </h3>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowTemplates(false)}
-              className="p-1 rounded-lg opacity-70 hover:opacity-100"
-              style={{ color: mutedCol }}
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => downloadSampleExcelTemplate('columns', lang)}
+                className="px-2 py-1 text-[10px] font-semibold rounded-lg border transition flex items-center gap-1 hover:opacity-90"
+                style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
+              >
+                <Download className="w-3 h-3 text-emerald-500" />
+                <span>{isEn ? 'Sample' : 'نموذج إكسل'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTemplates(false)}
+                className="p-1 rounded-lg opacity-70 hover:opacity-100"
+                style={{ color: mutedCol }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 gap-2.5">
             {PLANT_TABLE_TEMPLATES.map((tpl) => (
               <div
                 key={tpl.id}
-                className="p-3.5 rounded-xl border flex flex-col justify-between gap-3"
+                className="p-3 rounded-xl border flex flex-col justify-between gap-2.5"
                 style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
               >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="text-[10px] font-bold px-2 py-0.5 rounded border"
-                      style={{ backgroundColor: `${accentColor}18`, borderColor: `${accentColor}44`, color: accentColor }}
-                    >
-                      {getTargetLabel(tpl.suggestedDeptId)}
-                    </span>
-                    <span className="text-[10px]" style={{ color: mutedCol }}>
-                      {tpl.entryMode === 'rows'
-                        ? isEn ? 'Matrix' : 'مصفوفة'
-                        : isEn ? 'Columns' : 'أعمدة'}
-                    </span>
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold" style={{ color: accentColor }}>
+                    {getTargetLabel(tpl.suggestedDeptId)}
                   </div>
-                  <div className="font-bold text-xs" style={{ color: textCol }}>
+                  <div className="font-bold text-xs leading-snug" style={{ color: textCol }}>
                     {isEn ? tpl.nameEn : tpl.nameAr}
                   </div>
                   <p className="text-[11px] leading-relaxed" style={{ color: mutedCol }}>
                     {isEn ? tpl.descEn : tpl.descAr}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 pt-2 border-t" style={{ borderColor: borderCol }}>
+                <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: borderCol }}>
                   <button
                     type="button"
                     onClick={() => handleLoadPlantTemplate(tpl, false)}
                     className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition hover:opacity-90"
                     style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
                   >
-                    {isEn ? 'Customize' : 'فتح وتعديل'}
+                    {isEn ? 'Edit First' : 'فتح وتعديل'}
                   </button>
                   <button
                     type="button"
@@ -929,7 +856,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                     style={{ backgroundColor: accentColor, color: accentText }}
                     data-keep-white="true"
                   >
-                    {isEn ? 'Deploy Now' : 'إنزال مباشر'}
+                    {isEn ? 'Deploy' : 'إنزال للقسم'}
                   </button>
                 </div>
               </div>
@@ -938,50 +865,70 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
         </div>
       )}
 
+      {/* Clean Single-Row Filter & Search Bar */}
       <div
-        className="p-4 rounded-2xl border shadow-lg space-y-3 transition-colors duration-300"
+        className="p-3 rounded-2xl border shadow-sm flex flex-col gap-2.5 transition-colors duration-300"
         style={{ backgroundColor: cardBg, borderColor: borderCol }}
       >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: 'all_view', label: isEn ? `All Tables (${customTables.length})` : `كل الجداول (${customTables.length})` },
-              { id: 'warehouse', label: isEn ? `Warehouse Only (${warehouseOnlyCount})` : `في المخزن فقط (${warehouseOnlyCount})` },
-              { id: 'deployed', label: isEn ? `Deployed (${deployedCount})` : `مُنزَّلة بالأقسام (${deployedCount})` },
-              ...(sharedAllCount > 0
-                ? [{ id: 'all', label: isEn ? `Shared All (${sharedAllCount})` : `عامة لكل الأقسام (${sharedAllCount})` }]
-                : []),
-            ].map((tab) => {
-              const active = filterDeptId === tab.id;
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { id: 'all_view', label: isEn ? `All (${customTables.length})` : `الكل (${customTables.length})` },
+            { id: 'warehouse', label: isEn ? `Warehouse (${warehouseOnlyCount})` : `المخزن (${warehouseOnlyCount})` },
+            { id: 'deployed', label: isEn ? `Active (${deployedCount})` : `بالأقسام (${deployedCount})` },
+          ].map((tab) => {
+            const active = filterDeptId === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setFilterDeptId(tab.id)}
+                className="px-2 py-1.5 rounded-xl text-[11px] font-bold border transition truncate"
+                style={
+                  active
+                    ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
+                    : { backgroundColor: cardAltBg, color: mutedCol, borderColor: borderCol }
+                }
+                data-keep-white={active ? 'true' : undefined}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2">
+          <select
+            value={
+              filterDeptId === 'all_view' || filterDeptId === 'warehouse' || filterDeptId === 'deployed' || filterDeptId === 'all'
+                ? ''
+                : filterDeptId
+            }
+            onChange={(e) => setFilterDeptId(e.target.value || 'all_view')}
+            className="w-full rounded-xl px-2.5 py-2 text-[11px] font-semibold border focus:outline-none"
+            style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+          >
+            <option value="">{isEn ? 'Filter by department...' : 'تصفية حسب القسم: الكل'}</option>
+            {departments.map((dept) => {
+              const count = getDeptTableCount(dept.id);
+              const dName = getDeptDisplayName(dept, lang);
               return (
-                <button
-                  key={tab.id}
-                  onClick={() => setFilterDeptId(tab.id)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold border transition"
-                  style={
-                    active
-                      ? { backgroundColor: accentColor, color: accentText, borderColor: accentColor }
-                      : { backgroundColor: cardAltBg, color: mutedCol, borderColor: borderCol }
-                  }
-                  data-keep-white={active ? 'true' : undefined}
-                >
-                  {tab.label}
-                </button>
+                <option key={dept.id} value={dept.id}>
+                  {dName} ({count})
+                </option>
               );
             })}
-          </div>
+          </select>
 
           <div
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl border w-full lg:w-72"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border w-full"
             style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
           >
-            <Search className="w-4 h-4 shrink-0" style={{ color: mutedCol }} />
+            <Search className="w-3.5 h-3.5 shrink-0" style={{ color: mutedCol }} />
             <input
               type="text"
               value={warehouseSearch}
               onChange={(e) => setWarehouseSearch(e.target.value)}
-              placeholder={isEn ? 'Search tables, columns, author...' : 'ابحث بالاسم أو العمود أو المصمم...'}
-              className="bg-transparent text-xs flex-1 focus:outline-none"
+              placeholder={isEn ? 'Search tables...' : 'ابحث باسم الجدول...'}
+              className="bg-transparent text-[11px] flex-1 focus:outline-none"
               style={{ color: textCol }}
             />
             {warehouseSearch && (
@@ -995,50 +942,6 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
               </button>
             )}
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 pt-2 border-t" style={{ borderColor: borderCol }}>
-          {departments.map((dept) => {
-            const count = getDeptTableCount(dept.id);
-            const isSelected = filterDeptId === dept.id;
-            const dName = getDeptDisplayName(dept, lang);
-            return (
-              <div
-                key={dept.id}
-                className="p-2.5 rounded-xl border transition flex items-center justify-between gap-2"
-                style={{
-                  backgroundColor: isSelected ? `${accentColor}15` : cardAltBg,
-                  borderColor: isSelected ? accentColor : borderCol,
-                }}
-              >
-                <button
-                  onClick={() => setFilterDeptId(dept.id)}
-                  className={`flex-1 min-w-0 ${isRtl ? 'text-right' : 'text-left'}`}
-                >
-                  <div className="text-[11px] font-bold truncate" style={{ color: textCol }}>
-                    {dName}
-                  </div>
-                  <div className="text-[10px] mt-0.5 flex items-center gap-1.5" style={{ color: mutedCol }}>
-                    <span>{dept.code}</span>
-                    <span>•</span>
-                    <span className="font-semibold" style={{ color: count > 0 ? accentColor : mutedCol }}>
-                      {isEn
-                        ? count === 0 ? 'No table' : `${count} table${count > 1 ? 's' : ''}`
-                        : count === 0 ? 'بدون جدول' : count === 1 ? 'جدول واحد' : `${count} جداول`}
-                    </span>
-                  </div>
-                </button>
-                <button
-                  onClick={() => handleOpenBuilder(undefined, dept.id)}
-                  title={isEn ? `Design & deploy table to ${dName}` : `تصميم جدول وإنزاله إلى ${dept.name}`}
-                  className="p-1.5 rounded-lg border transition shrink-0"
-                  style={{ backgroundColor: cardBg, borderColor: borderCol, color: accentColor }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            );
-          })}
         </div>
       </div>
 
@@ -1086,121 +989,131 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-3">
             {filteredTables.map((tbl) => {
               const { safeCols, safeRows } = sanitizeTable(tbl);
               const isInWarehouse = tbl.targetDepartmentId === 'warehouse';
               const selectedDeployDept =
                 deployTargets[tbl.id] ||
                 (tbl.targetDepartmentId !== 'warehouse' ? tbl.targetDepartmentId : departments[0]?.id || 'swro');
-              const isRowMode =
-                resolveTableEntryConfig({
-                  columns: safeCols,
-                  rows: safeRows,
-                  entryMode: tbl.entryMode,
-                  paramColId: tbl.paramColId,
-                  unitColId: tbl.unitColId,
-                }).mode === 'rows';
+
+              const isPreviewOpen = Boolean(expandedPreviews[tbl.id]);
+              const hasFormulas = safeCols.some((c) => Boolean(c.formula));
+              const columnNamesSummary = safeCols.slice(0, 6).map((c) => c.name).join(' · ') + (safeCols.length > 6 ? ` (+${safeCols.length - 6})` : '');
 
               return (
                 <div
                   key={tbl.id}
-                  className="border p-4 sm:p-5 rounded-2xl shadow-lg space-y-3.5 transition-colors duration-300"
-                  style={{ backgroundColor: cardBg, borderColor: `${accentColor}33` }}
+                  className="border p-3.5 rounded-2xl shadow-sm space-y-3 transition-colors duration-300"
+                  style={{ backgroundColor: cardBg, borderColor: borderCol }}
                 >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: borderCol }}>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <div className="flex flex-col gap-3">
+                    <div className="min-w-0 space-y-1 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: mutedCol }}>
                         <span
-                          className="text-[10px] font-bold px-2 py-0.5 rounded border"
-                          style={
-                            isInWarehouse
-                              ? { backgroundColor: '#f59e0b22', borderColor: '#f59e0b66', color: '#f59e0b' }
-                              : { backgroundColor: `${accentColor}22`, borderColor: `${accentColor}66`, color: accentColor }
-                          }
+                          className="font-bold inline-flex items-center gap-1.5"
+                          style={{ color: isInWarehouse ? '#f59e0b' : accentColor }}
                         >
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: isInWarehouse ? '#f59e0b' : accentColor }}
+                          />
                           {isInWarehouse
-                            ? isEn ? 'In Warehouse' : 'في المخزن (غير مُنزَّل)'
-                            : isEn ? `Deployed: ${getTargetLabel(tbl.targetDepartmentId)}` : `مُنزَّل في: ${getTargetLabel(tbl.targetDepartmentId)}`}
+                            ? isEn ? 'Saved in Warehouse' : 'في المخزن (غير مُنزَّل)'
+                            : isEn ? `Active in: ${getTargetLabel(tbl.targetDepartmentId)}` : `مُنزَّل في: ${getTargetLabel(tbl.targetDepartmentId)}`}
                         </span>
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded border"
-                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                        >
-                          {isEn ? `${safeCols.length} cols • ${safeRows.length} rows` : `${safeCols.length} عمود • ${safeRows.length} صف`}
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {isEn ? `${safeCols.length} cols · ${safeRows.length} rows` : `${safeCols.length} أعمدة · ${safeRows.length} صفوف`}
                         </span>
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded border font-semibold"
-                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
-                        >
-                          {isRowMode
-                            ? isEn ? 'Entry: Row Items' : 'الإدخال: من صفوف العناصر'
-                            : isEn ? 'Entry: Columns' : 'الإدخال: من أعمدة الجدول'}
-                        </span>
-                        {safeCols.some((c) => c.formula) && (
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30 font-semibold">
-                            {isEn ? 'Auto Formulas' : 'معادلات تلقائية'}
-                          </span>
-                        )}
-                        {tbl.lockStructure && (
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold inline-flex items-center gap-1">
-                            <Lock className="w-2.5 h-2.5" />
-                            <span>{isEn ? 'Structure Locked' : 'هيكل محمي'}</span>
-                          </span>
+                        {hasFormulas && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-500 font-semibold">
+                              {isEn ? 'Auto formulas' : 'معادلات تلقائية'}
+                            </span>
+                          </>
                         )}
                       </div>
-                      <h4 className="font-bold text-sm sm:text-base" style={{ color: textCol }}>
+
+                      <h4 className="font-bold text-sm leading-snug" style={{ color: textCol }}>
                         {tbl.title}
                       </h4>
-                      <div className="text-[11px] mt-0.5" style={{ color: mutedCol }}>
-                        {isEn ? 'Created by:' : 'بواسطة:'} {tbl.createdBy}
-                      </div>
+
+                      <p className="text-[11px] leading-relaxed" style={{ color: mutedCol }}>
+                        {tbl.description
+                          ? tbl.description
+                          : isEn
+                          ? `Columns: ${columnNamesSummary}`
+                          : `الأعمدة: ${columnNamesSummary}`}
+                      </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
-                        onClick={() => exportCustomTableToExcel(tbl.title, safeCols, safeRows)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-emerald-700/50 bg-emerald-600/15 text-emerald-500 hover:bg-emerald-600/25 transition flex items-center gap-1"
-                        title={isEn ? 'Export Excel' : 'تصدير إكسل'}
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Excel' : 'إكسل'}</span>
-                      </button>
-                      <button
+                        type="button"
                         onClick={() => handleOpenBuilder(tbl)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1"
-                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: accentColor }}
+                        className="btn-accent px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 hover:opacity-90 transition"
+                        style={{ backgroundColor: accentColor, color: accentText }}
+                        data-keep-white="true"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Edit' : 'تعديل'}</span>
+                        <span>{isEn ? 'Edit Table' : 'تعديل الجدول'}</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedPreviews((prev) => ({ ...prev, [tbl.id]: !prev[tbl.id] }))
+                        }
+                        className="px-3 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 hover:opacity-90"
+                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                      >
+                        <Eye className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                        <span>{isPreviewOpen ? (isEn ? 'Hide Table' : 'إخفاء المعاينة') : isEn ? 'Preview' : 'معاينة'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => exportCustomTableToExcel(tbl.title, safeCols, safeRows)}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 hover:opacity-90"
+                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                        title={isEn ? 'Export Excel' : 'تصدير إكسل'}
+                      >
+                        <Download className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>{isEn ? 'Excel' : 'تصدير'}</span>
+                      </button>
+
                       {!isInWarehouse && (
                         <button
+                          type="button"
                           onClick={() => handleDeployToDepartment(tbl, 'warehouse')}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-amber-600/40 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 transition flex items-center gap-1"
-                          title={isEn ? 'Recall table back to warehouse' : 'سحب الجدول من القسم وإرجاعه للمخزن فقط'}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 hover:opacity-90"
+                          style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: '#f59e0b' }}
+                          title={isEn ? 'Recall table back to warehouse' : 'سحب الجدول من القسم وإرجاعه للمخزن'}
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Recall' : 'سحب للمخزن'}</span>
+                          <span>{isEn ? 'Recall' : 'سحب'}</span>
                         </button>
                       )}
+
                       {pendingDeleteId === tbl.id ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => {
                               onDeleteCustomTable(tbl.id);
                               setPendingDeleteId(null);
                               showNotice('success', isEn ? `Deleted "${tbl.title}"` : `تم حذف الجدول "${tbl.title}"`);
                             }}
-                            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-xs font-bold rounded-lg transition"
+                            className="px-3 py-2 bg-rose-600 hover:bg-rose-500 text-xs font-bold rounded-xl transition"
                             style={{ color: '#ffffff' }}
                             data-keep-white="true"
                           >
-                            {isEn ? 'Confirm' : 'تأكيد الحذف'}
+                            {isEn ? 'Confirm' : 'تأكيد'}
                           </button>
                           <button
                             onClick={() => setPendingDeleteId(null)}
-                            className="px-2 py-1.5 rounded-lg text-xs border"
+                            className="px-2.5 py-2 rounded-xl text-xs border"
                             style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
                           >
                             {isEn ? 'Cancel' : 'إلغاء'}
@@ -1209,7 +1122,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                       ) : (
                         <button
                           onClick={() => setPendingDeleteId(tbl.id)}
-                          className="p-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition"
+                          className="p-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition"
                           title={isEn ? 'Delete table' : 'حذف الجدول'}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1218,145 +1131,95 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Direct Warehouse -> Department Deployment Bar */}
-                  {(() => {
-                    const hasDuplicateTitle = customTables.some(
-                      (other) =>
-                        other.id !== tbl.id &&
-                        other.targetDepartmentId === selectedDeployDept &&
-                        other.title.trim().toLowerCase() === tbl.title.trim().toLowerCase()
-                    );
-                    return (
-                      <div
-                        className="p-2.5 rounded-xl border space-y-1.5"
-                        style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                          <span className="text-[11px] font-bold shrink-0" style={{ color: textCol }}>
-                            {isEn ? 'Deploy this table to:' : 'اختر القسم لإنزال هذا الجدول فيه:'}
-                          </span>
-                          <select
-                            value={selectedDeployDept}
-                            onChange={(e) =>
-                              setDeployTargets((prev) => ({ ...prev, [tbl.id]: e.target.value }))
-                            }
-                            className="flex-1 rounded-lg px-2.5 py-1.5 text-xs border focus:outline-none"
-                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                          >
-                            <option value="all">{isEn ? 'All Departments (Shared)' : 'جميع الأقسام (جدول مشترك)'}</option>
-                            {departments.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {getDeptDisplayName(d, lang)} ({d.code})
-                              </option>
-                            ))}
-                          </select>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              onClick={() => handleDeployToDepartment(tbl, selectedDeployDept)}
-                              className="btn-accent px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 hover:opacity-90 transition"
-                              style={{ backgroundColor: accentColor, color: accentText }}
-                              data-keep-white="true"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              <span>{isEn ? 'Deploy' : 'إنزال للقسم'}</span>
-                            </button>
-                            <button
-                              onClick={() => handleDeployCopyToDepartment(tbl, selectedDeployDept)}
-                              className="px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition"
-                              style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                              title={isEn ? 'Send a copy while keeping this table intact' : 'إرسال نسخة جديدة للقسم مع إبقاء هذا الجدول كما هو'}
-                            >
-                              <Copy className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                              <span>{isEn ? 'Deploy Copy' : 'إنزال نسخة'}</span>
-                            </button>
-                          </div>
-                        </div>
-                        {hasDuplicateTitle && (
-                          <div className="flex items-center gap-1.5 text-[10px] text-amber-400">
-                            <AlertTriangle className="w-3 h-3 shrink-0" />
-                            <span>
-                              {isEn
-                                ? 'Note: A table with the same title already exists in this destination.'
-                                : 'تنبيه: يوجد بالفعل جدول بنفس الاسم في هذا القسم — سيتم إضافته كجدول إضافي.'}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Table Preview */}
-                  <div className="overflow-x-auto max-h-60 rounded-xl border" style={{ borderColor: borderCol }}>
-                    <table className={`w-full text-xs ${isRtl ? 'text-right' : 'text-left'}`}>
-                      <thead className="sticky top-0" style={{ backgroundColor: cardAltBg, color: mutedCol }}>
-                        <tr>
-                          {safeCols.map((c) => (
-                            <th key={c.id} className="p-2 font-semibold whitespace-nowrap border-b" style={{ borderColor: borderCol }}>
-                              {c.name}
-                              {c.formula && (
-                                <span className="block text-[9px] text-amber-500">
-                                  {isEn ? 'Formula:' : 'معادلة:'} {c.formula}
-                                </span>
-                              )}
-                              {(c.min !== undefined || c.max !== undefined) && (
-                                <span className="block text-[9px] text-emerald-400">
-                                  {c.min ?? '—'} .. {c.max ?? '—'}
-                                </span>
-                              )}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y" style={{ borderColor: borderCol, color: textCol }}>
-                        {(expandedPreviews[tbl.id] ? safeRows : safeRows.slice(0, 6)).map((row, idx) => (
-                          <tr key={idx}>
-                            {safeCols.map((c) => {
-                              const rawCell = row[c.id];
-                              const numCell = c.type === 'number' && rawCell !== '' && rawCell !== null && rawCell !== undefined ? Number(rawCell) : NaN;
-                              const outOfRange =
-                                c.type === 'number' &&
-                                Number.isFinite(numCell) &&
-                                ((typeof c.min === 'number' && numCell < c.min) ||
-                                  (typeof c.max === 'number' && numCell > c.max));
-                              return (
-                                <td
-                                  key={c.id}
-                                  className="p-2 whitespace-nowrap"
-                                  style={
-                                    outOfRange
-                                      ? { backgroundColor: 'rgba(225, 29, 72, 0.14)', color: '#fb7185', fontWeight: 700 }
-                                      : undefined
-                                  }
-                                >
-                                  {rawCell !== undefined && rawCell !== null && rawCell !== '' ? String(rawCell) : '—'}
-                                  {outOfRange && ' ⚠'}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {safeRows.length > 6 && (
-                    <div className="flex items-center justify-center gap-2 text-[11px]" style={{ color: mutedCol }}>
-                      <span>
-                        {expandedPreviews[tbl.id]
-                          ? isEn ? `Showing all ${safeRows.length} rows` : `يتم عرض جميع الصفوف (${safeRows.length} صف)`
-                          : isEn ? `Previewing first 6 of ${safeRows.length} rows` : `معاينة أول 6 صفوف من أصل ${safeRows.length} صف`}
-                      </span>
+                  {/* Clean One-Line Department Deployment Bar */}
+                  <div
+                    className="pt-2.5 border-t flex flex-col gap-2"
+                    style={{ borderColor: borderCol }}
+                  >
+                    <select
+                      value={selectedDeployDept}
+                      onChange={(e) =>
+                        setDeployTargets((prev) => ({ ...prev, [tbl.id]: e.target.value }))
+                      }
+                      className="w-full rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border focus:outline-none"
+                      style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                    >
+                      <option value="all">{isEn ? 'All Departments (Shared)' : 'جميع الأقسام (مشترك)'}</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {getDeptDisplayName(d, lang)}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedPreviews((prev) => ({ ...prev, [tbl.id]: !prev[tbl.id] }))
-                        }
-                        className="font-bold underline hover:opacity-80"
-                        style={{ color: accentColor }}
+                        onClick={() => handleDeployToDepartment(tbl, selectedDeployDept)}
+                        className="flex-1 px-3 py-1.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 hover:opacity-90 transition"
+                        style={{ backgroundColor: `${accentColor}1a`, borderColor: `${accentColor}55`, color: accentColor }}
                       >
-                        {expandedPreviews[tbl.id]
-                          ? isEn ? 'Collapse' : 'طي المعاينة'
-                          : isEn ? 'Show Full Table' : 'عرض الجدول كاملاً'}
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Move to Dept' : 'إنزال للقسم'}</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeployCopyToDepartment(tbl, selectedDeployDept)}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-semibold border flex items-center gap-1.5 hover:opacity-90 transition"
+                        style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
+                      >
+                        <Copy className="w-3.5 h-3.5" style={{ color: mutedCol }} />
+                        <span>{isEn ? 'Copy' : 'نسخة'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Collapsible Table Preview (Closed by default so screen stays clean & breathable) */}
+                  {isPreviewOpen && (
+                    <div className="overflow-x-auto max-h-72 rounded-xl border" style={{ borderColor: borderCol }}>
+                      <table className={`w-full text-xs ${isRtl ? 'text-right' : 'text-left'}`}>
+                        <thead className="sticky top-0" style={{ backgroundColor: cardAltBg, color: mutedCol }}>
+                          <tr>
+                            {safeCols.map((c) => (
+                              <th key={c.id} className="p-2.5 font-semibold whitespace-nowrap border-b" style={{ borderColor: borderCol }}>
+                                {c.name}
+                                {c.formula && (
+                                  <span className="block text-[10px] text-amber-500 font-normal">
+                                    {c.formula}
+                                  </span>
+                                )}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y" style={{ borderColor: borderCol, color: textCol }}>
+                          {safeRows.slice(0, 10).map((row, idx) => (
+                            <tr key={idx}>
+                              {safeCols.map((c) => {
+                                const rawCell = row[c.id];
+                                const numCell = c.type === 'number' && rawCell !== '' && rawCell !== null && rawCell !== undefined ? Number(rawCell) : NaN;
+                                const outOfRange =
+                                  c.type === 'number' &&
+                                  Number.isFinite(numCell) &&
+                                  ((typeof c.min === 'number' && numCell < c.min) ||
+                                    (typeof c.max === 'number' && numCell > c.max));
+                                return (
+                                  <td
+                                    key={c.id}
+                                    className="p-2.5 whitespace-nowrap tabular-nums"
+                                    style={
+                                      outOfRange
+                                        ? { backgroundColor: 'rgba(225, 29, 72, 0.14)', color: '#fb7185', fontWeight: 700 }
+                                        : undefined
+                                    }
+                                  >
+                                    {rawCell !== undefined && rawCell !== null && rawCell !== '' ? String(rawCell) : '—'}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
@@ -1366,530 +1229,48 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
         )}
       </div>
 
-      {/* Table Builder Modal */}
+      {/* Excel-Style Interactive Table Designer Modal */}
       {showBuilder && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-          <div
-            className="border rounded-2xl max-w-5xl w-full p-4 sm:p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
-            style={{ backgroundColor: cardBg, borderColor: `${accentColor}55` }}
-          >
-            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: borderCol }}>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold" style={{ color: textCol }}>
-                  {editingTable
-                    ? isEn ? 'Edit Table Configuration' : 'تعديل إعدادات الجدول'
-                    : isEn ? 'Design New Table in Warehouse' : 'تصميم جدول جديد في المخزن'}
-                </h3>
-                <p className="text-[11px] mt-0.5" style={{ color: mutedCol }}>
-                  {isEn
-                    ? 'Save in the warehouse first or deploy directly to any department.'
-                    : 'يمكن حفظ الجدول في المخزن أولاً أو إنزاله مباشرة لأي قسم من الأقسام.'}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowBuilder(false);
-                }}
-                style={{ color: mutedCol }}
-                className="p-1 hover:opacity-80"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* AI Generator Box */}
-            {aiEnabled && (
-              <div
-                className="border p-3.5 rounded-xl space-y-2.5"
-                style={{ backgroundColor: cardAltBg, borderColor: `${accentColor}55` }}
-              >
-                <div className="flex items-center gap-2 font-bold text-xs" style={{ color: accentColor }}>
-                  <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
-                  <span>{isEn ? 'AI Engineering Table Generator' : 'توليد الجدول هندسياً بواسطة الذكاء الاصطناعي'}</span>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? 'e.g. High-pressure pump inspection sheet with pressure, flow, amps, and delta...'
-                        : 'مثال: جدول فحص مضخات الضغط العالي مع أعمدة الضغط والتدفق والأمبير وحساب الفرق...'
-                    }
-                    className="flex-1 rounded-xl px-3 py-2 text-xs border focus:outline-none"
-                    style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                  />
-                  <button
-                    type="button"
-                    disabled={generatingAi || !aiPrompt.trim()}
-                    onClick={handleGenerateWithAi}
-                    className="btn-accent px-4 py-2 text-xs font-bold rounded-xl shadow disabled:opacity-50 flex items-center justify-center gap-2 shrink-0"
-                    style={{ backgroundColor: accentColor, color: accentText }}
-                    data-keep-white="true"
-                  >
-                    {generatingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    <span>{isEn ? 'Generate with AI' : 'توليد بالذكاء الاصطناعي'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveTable} className="space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                    {isEn ? 'Table Title' : 'اسم وتسمية الجدول'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder={isEn ? 'e.g. Membrane Pressure & DP Log' : 'مثال: جدول اختبار الضغط ومقاومة الأغشية'}
-                    className="w-full rounded-xl px-3 py-2 text-xs border focus:outline-none"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1" style={{ color: textCol }}>
-                    {isEn ? 'Save / Deploy Destination' : 'مكان حفظ / إنزال الجدول'}
-                  </label>
-                  <select
-                    value={targetDeptId}
-                    onChange={(e) => setTargetDeptId(e.target.value)}
-                    className="w-full rounded-xl px-3 py-2 text-xs border focus:outline-none"
-                    style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: textCol }}
-                  >
-                    <option value="warehouse">{isEn ? 'Save in Warehouse only' : 'حفظ في مخزن الجداول فقط (إنزاله لاحقاً)'}</option>
-                    <option value="all">{isEn ? 'Deploy to all departments' : 'إنزال لجميع الأقسام'}</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {isEn
-                          ? `Deploy to: ${getDeptDisplayName(d, lang)} (${getDeptTableCount(d.id)})`
-                          : `إنزال إلى: ${d.name} (${getDeptTableCount(d.id)} جدول حالياً)`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Entry Mode Selector */}
-              <div
-                className="p-3.5 rounded-xl border space-y-2.5"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-              >
-                <div className="text-xs font-bold" style={{ color: accentColor }}>
-                  {isEn ? 'How should reading entry fields appear in departments?' : 'كيف تظهر حقول «إضافة قراءة جديدة» داخل القسم؟'}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEntryMode('columns')}
-                    className={`p-2.5 rounded-xl border transition ${isRtl ? 'text-right' : 'text-left'}`}
-                    style={
-                      entryMode === 'columns'
-                        ? { backgroundColor: `${accentColor}22`, borderColor: accentColor, color: textCol }
-                        : { backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }
-                    }
-                  >
-                    <div className="text-xs font-bold">{isEn ? 'From Table Columns' : 'من أعمدة الجدول'}</div>
-                    <div className="text-[10px] mt-0.5 opacity-80">
-                      {isEn
-                        ? 'Each new reading appends a new row (e.g. SWRO log).'
-                        : 'كل قراءة جديدة تُضاف كصف جديد (مثل جدول SWRO).'}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEntryMode('rows');
-                      if (!paramColId && columns[0]) setParamColId(columns[0].id);
-                    }}
-                    className={`p-2.5 rounded-xl border transition ${isRtl ? 'text-right' : 'text-left'}`}
-                    style={
-                      entryMode === 'rows'
-                        ? { backgroundColor: `${accentColor}22`, borderColor: accentColor, color: textCol }
-                        : { backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }
-                    }
-                  >
-                    <div className="text-xs font-bold">{isEn ? 'From Row Parameters' : 'من صفوف العناصر / البراميترات'}</div>
-                    <div className="text-[10px] mt-0.5 opacity-80">
-                      {isEn
-                        ? 'Each new reading adds a new timestamp column (e.g. Veolia log).'
-                        : 'كل قراءة جديدة تُضاف كعمود وقت جديد (مثل جدول Veolia).'}
-                    </div>
-                  </button>
-                </div>
-
-                {entryMode === 'rows' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <label className="block text-[11px] font-medium mb-1" style={{ color: textCol }}>
-                        {isEn ? 'Parameter Name Column' : 'عمود أسماء العناصر (التي ستظهر كحقول إدخال)'}
-                      </label>
-                      <select
-                        value={paramColId || columns[0]?.id || ''}
-                        onChange={(e) => setParamColId(e.target.value)}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-xs border"
-                        style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                      >
-                        {columns.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium mb-1" style={{ color: textCol }}>
-                        {isEn ? 'Unit Column (optional)' : 'عمود الوحدة (اختياري)'}
-                      </label>
-                      <select
-                        value={unitColId}
-                        onChange={(e) => setUnitColId(e.target.value)}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-xs border"
-                        style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                      >
-                        <option value="">{isEn ? 'No unit column' : 'بدون عمود وحدة'}</option>
-                        {columns
-                          .filter((c) => c.id !== (paramColId || columns[0]?.id))
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Lock Structure Option */}
-              <label
-                className="flex items-center justify-between gap-3 p-3 rounded-xl border cursor-pointer"
-                style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold" style={{ color: textCol }}>
-                      {isEn ? 'Lock Table Structure inside Departments' : 'حماية هيكل البنود والأعمدة داخل الأقسام'}
-                    </div>
-                    <div className="text-[10px]" style={{ color: mutedCol }}>
-                      {isEn
-                        ? 'Prevents operators from switching entry mode or altering template layout during daily readings.'
-                        : 'يمنع تغيير نمط الجدول أو تعديل بنوده أثناء تسجيل القراءات اليومية داخل القسم.'}
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={lockStructure}
-                  onChange={(e) => setLockStructure(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-500 rounded shrink-0"
-                />
-              </label>
-
-              {/* Columns Editor */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="text-xs font-bold" style={{ color: accentColor }}>
-                      {isEn ? 'Columns, Types, Min/Max Alerts & Formulas' : 'تسمية الأعمدة وأنواعها وحدود التنبيه والمعادلات'}
-                    </label>
-                    <p className="text-[10px]" style={{ color: mutedCol }}>
-                      {isEn ? 'Click a formula field below, then tap column chips to build equations automatically.' : 'اضغط داخل خانة المعادلة ثم اضغط على أزرار الأعمدة والعمليات بالأسفل لتكوين المعادلة بسهولة.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddColumn}
-                    className="btn-accent px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
-                    style={{ backgroundColor: accentColor, color: accentText }}
-                    data-keep-white="true"
-                  >
-                    {isEn ? '+ Add Column' : '+ إضافة عمود'}
-                  </button>
-                </div>
-                <div className="space-y-2 max-h-60 overflow-y-auto px-1">
-                  {columns.map((col, index) => (
-                    <div
-                      key={col.id}
-                      className="flex flex-wrap lg:flex-nowrap items-center gap-2 p-2.5 rounded-xl border"
-                      style={{
-                        backgroundColor: cardAltBg,
-                        borderColor: focusedFormulaColIdx === index ? accentColor : borderCol,
-                      }}
-                    >
-                      <span className="text-[10px] font-mono shrink-0 w-14 truncate" style={{ color: mutedCol }}>
-                        {col.id}
-                      </span>
-                      <input
-                        type="text"
-                        value={col.name}
-                        onChange={(e) => {
-                          const updated = columns.map((c, i) => (i === index ? { ...c, name: e.target.value } : c));
-                          setColumns(updated);
-                        }}
-                        placeholder={isEn ? 'Column name' : 'اسم العمود'}
-                        className="flex-1 min-w-[115px] border rounded-lg px-2 py-1.5 text-xs"
-                        style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                      />
-                      <select
-                        value={col.type}
-                        onChange={(e) => {
-                          const nextType = e.target.value as 'number' | 'text';
-                          const updated = columns.map((c, i) => (i === index ? { ...c, type: nextType } : c));
-                          setColumns(updated);
-                        }}
-                        className="border rounded-lg px-2 py-1.5 text-xs"
-                        style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                      >
-                        <option value="number">{isEn ? 'Number' : 'رقمي'}</option>
-                        <option value="text">{isEn ? 'Text' : 'نص'}</option>
-                      </select>
-                      {col.type === 'number' && (
-                        <>
-                          <input
-                            type="number"
-                            step="any"
-                            value={col.min ?? ''}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const val = raw === '' ? undefined : Number(raw);
-                              const updated = columns.map((c, i) =>
-                                i === index ? { ...c, min: Number.isFinite(val) ? val : undefined } : c
-                              );
-                              setColumns(updated);
-                            }}
-                            placeholder={isEn ? 'Min' : 'أدنى'}
-                            title={isEn ? 'Minimum safe limit (optional)' : 'الحد الأدنى الآمن (اختياري)'}
-                            className="w-16 border rounded-lg px-1.5 py-1.5 text-[11px]"
-                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                          />
-                          <input
-                            type="number"
-                            step="any"
-                            value={col.max ?? ''}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const val = raw === '' ? undefined : Number(raw);
-                              const updated = columns.map((c, i) =>
-                                i === index ? { ...c, max: Number.isFinite(val) ? val : undefined } : c
-                              );
-                              setColumns(updated);
-                            }}
-                            placeholder={isEn ? 'Max' : 'أقصى'}
-                            title={isEn ? 'Maximum safe limit (optional)' : 'الحد الأقصى الآمن (اختياري)'}
-                            className="w-16 border rounded-lg px-1.5 py-1.5 text-[11px]"
-                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                          />
-                        </>
-                      )}
-                      <input
-                        type="text"
-                        value={col.formula || ''}
-                        onFocus={() => setFocusedFormulaColIdx(index)}
-                        onChange={(e) => {
-                          const updated = columns.map((c, i) => (i === index ? { ...c, formula: e.target.value } : c));
-                          setColumns(updated);
-                          setRows((prev) => prev.map((r) => applyFormulasToRow(r, updated)));
-                        }}
-                        placeholder={isEn ? 'Formula (optional)' : 'معادلة (اختياري)'}
-                        className="w-36 sm:w-40 border rounded-lg px-2 py-1.5 text-amber-500 text-xs font-mono"
-                        style={{ backgroundColor: cardBg, borderColor: borderCol }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveColumn(col.id)}
-                        className="text-rose-500 hover:opacity-80 p-1"
-                        title={isEn ? 'Remove column' : 'حذف العمود'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Visual Formula Builder Chips */}
-                {(() => {
-                  const targetIdx =
-                    focusedFormulaColIdx !== null && columns[focusedFormulaColIdx]
-                      ? focusedFormulaColIdx
-                      : columns.findIndex((c) => c.formula) !== -1
-                      ? columns.findIndex((c) => c.formula)
-                      : Math.max(0, columns.length - 1);
-                  const targetCol = columns[targetIdx];
-                  if (!targetCol) return null;
-
-                  const appendToken = (token: string) => {
-                    const updated = columns.map((c, i) => {
-                      if (i !== targetIdx) return c;
-                      const prev = (c.formula || '').trim();
-                      return {
-                        ...c,
-                        type: 'number' as const,
-                        formula: prev ? `${prev} ${token}` : token,
-                      };
-                    });
-                    setFocusedFormulaColIdx(targetIdx);
-                    setColumns(updated);
-                    setRows((prev) => prev.map((r) => applyFormulasToRow(r, updated)));
-                  };
-
-                  return (
-                    <div
-                      className="p-2.5 rounded-xl border space-y-2"
-                      style={{ backgroundColor: cardAltBg, borderColor: borderCol }}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold text-amber-400">
-                          {isEn
-                            ? `Visual Formula Builder → [${targetCol.id}] ${targetCol.name}`
-                            : `باني المعادلات المرئي ← [${targetCol.id}] ${targetCol.name}`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const updated = columns.map((c, i) => (i === targetIdx ? { ...c, formula: '' } : c));
-                            setColumns(updated);
-                          }}
-                          className="text-[10px] px-2 py-0.5 rounded border hover:opacity-80"
-                          style={{ backgroundColor: cardBg, borderColor: borderCol, color: mutedCol }}
-                        >
-                          {isEn ? 'Clear Formula' : 'مسح المعادلة'}
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {columns
-                          .filter((c) => c.id !== targetCol.id)
-                          .map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => appendToken(c.id)}
-                              className="px-2 py-1 rounded-lg text-[10px] font-mono border transition hover:opacity-85"
-                              style={{ backgroundColor: cardBg, borderColor: `${accentColor}55`, color: accentColor }}
-                              title={c.name}
-                            >
-                              {c.id} ({c.name.slice(0, 12)})
-                            </button>
-                          ))}
-                        <span className="mx-1 opacity-40">|</span>
-                        {['+', '-', '*', '/', '(', ')'].map((op) => (
-                          <button
-                            key={op}
-                            type="button"
-                            onClick={() => appendToken(op)}
-                            className="w-7 h-6 rounded-lg text-xs font-bold border transition hover:opacity-85"
-                            style={{ backgroundColor: cardBg, borderColor: borderCol, color: textCol }}
-                          >
-                            {op}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* Rows Data Editor */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold" style={{ color: accentColor }}>
-                    {isEn ? `Default Data Rows (${rows.length})` : `صفوف البيانات الافتراضية (${rows.length} صف)`}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAddRow}
-                    className="btn-accent px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-90"
-                    style={{ backgroundColor: accentColor, color: accentText }}
-                    data-keep-white="true"
-                  >
-                    {isEn ? '+ Add Row' : '+ إضافة صف جديد'}
-                  </button>
-                </div>
-                <div className="overflow-x-auto max-h-64 rounded-xl border" style={{ borderColor: borderCol }}>
-                  <table className={`w-full text-xs ${isRtl ? 'text-right' : 'text-left'}`}>
-                    <thead className="sticky top-0" style={{ backgroundColor: cardAltBg, color: mutedCol }}>
-                      <tr>
-                        {columns.map((c) => (
-                          <th key={c.id} className="p-2 whitespace-nowrap">
-                            {c.name}
-                            {c.formula && (
-                              <span className="block text-[9px] text-amber-500">
-                                {isEn ? 'Auto' : 'تلقائي'}
-                              </span>
-                            )}
-                          </th>
-                        ))}
-                        <th className="p-2 whitespace-nowrap">{isEn ? 'Action' : 'إجراء'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y" style={{ borderColor: borderCol }}>
-                      {rows.map((row, rIdx) => (
-                        <tr key={rIdx}>
-                          {columns.map((c) => (
-                            <td key={c.id} className="p-2">
-                              <input
-                                type={c.type === 'number' ? 'number' : 'text'}
-                                step={c.type === 'number' ? 'any' : undefined}
-                                value={row[c.id] ?? ''}
-                                onChange={(e) => handleUpdateCell(rIdx, c, e.target.value)}
-                                className="w-full min-w-[90px] border rounded px-2 py-1 text-xs"
-                                style={{
-                                  backgroundColor: cardBg,
-                                  borderColor: c.formula ? '#d97706' : borderCol,
-                                  color: c.formula ? '#f59e0b' : textCol,
-                                }}
-                              />
-                            </td>
-                          ))}
-                          <td className="p-2">
-                            <button
-                              type="button"
-                              onClick={() => setRows(rows.filter((_, i) => i !== rIdx))}
-                              className="text-rose-500 hover:opacity-80 text-xs"
-                            >
-                              {isEn ? 'Delete' : 'حذف'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t" style={{ borderColor: borderCol }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowBuilder(false);
-                  }}
-                  className="px-4 py-2 text-xs font-medium rounded-xl border transition"
-                  style={{ backgroundColor: cardAltBg, borderColor: borderCol, color: mutedCol }}
-                >
-                  {isEn ? 'Cancel' : 'إلغاء'}
-                </button>
-                <button
-                  type="submit"
-                  className="btn-accent px-5 py-2 text-xs font-bold rounded-xl shadow flex items-center gap-2 hover:opacity-90 transition"
-                  style={{ backgroundColor: accentColor, color: accentText }}
-                  data-keep-white="true"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>
-                    {editingTable
-                      ? isEn ? 'Save Table Changes' : 'حفظ تعديلات الجدول'
-                      : isEn ? 'Save Table' : 'حفظ الجدول'}
-                  </span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <ExcelTableDesignerModal
+          editingTable={editingTable}
+          title={title}
+          onChangeTitle={setTitle}
+          targetDeptId={targetDeptId}
+          onChangeTargetDeptId={setTargetDeptId}
+          departments={departments}
+          getDeptTableCount={getDeptTableCount}
+          getTargetLabel={getTargetLabel}
+          entryMode={entryMode}
+          onChangeEntryMode={setEntryMode}
+          paramColId={paramColId}
+          onChangeParamColId={setParamColId}
+          unitColId={unitColId}
+          onChangeUnitColId={setUnitColId}
+          lockStructure={lockStructure}
+          onChangeLockStructure={setLockStructure}
+          columns={columns}
+          onChangeColumns={setColumns}
+          rows={rows}
+          onChangeRows={setRows}
+          onAddColumn={handleAddColumn}
+          onRemoveColumn={handleRemoveColumn}
+          onAddRow={handleAddRow}
+          onSave={handleSaveTable}
+          onClose={() => setShowBuilder(false)}
+          aiEnabled={aiEnabled}
+          aiPrompt={aiPrompt}
+          onChangeAiPrompt={setAiPrompt}
+          generatingAi={generatingAi}
+          onGenerateAi={handleGenerateWithAi}
+          cardBg={cardBg}
+          cardAltBg={cardAltBg}
+          borderCol={borderCol}
+          textCol={textCol}
+          mutedCol={mutedCol}
+          accentColor={accentColor}
+          accentText={accentText}
+          lang={lang}
+        />
       )}
 
       {/* Interactive Excel Import Preview Modal */}
@@ -1908,9 +1289,9 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
         };
 
         return (
-          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2">
             <div
-              className="border rounded-2xl max-w-5xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+              className="border rounded-2xl max-w-[410px] w-full p-3.5 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto"
               style={{ backgroundColor: cardBg, borderColor: `${accentColor}55` }}
             >
               <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: borderCol }}>
@@ -1965,7 +1346,7 @@ export const DesignDepartmentView: React.FC<DesignDepartmentViewProps> = ({
               )}
 
               {/* Title + Destination */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold mb-1" style={{ color: textCol }}>
                     {isEn ? 'Imported Table Name' : 'اسم الجدول المستورد'}

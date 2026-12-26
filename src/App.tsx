@@ -22,15 +22,18 @@ import {
   WorkOrder,
   LibraryItem,
   EnergyCostConfig,
+  AiBrainState,
 } from './types';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import {
   CloudSnapshotPayload,
+  formatFirestoreErrorMessage,
   isFirebaseAdmin,
   isUserAuthorizedForSync,
   pullCloudWorkspace,
   pushAlert,
+  pushAlertResolved,
   pushAppState,
   pushArchivedTable,
   pushCustomTable,
@@ -43,6 +46,7 @@ import {
   pushPlantMeta,
   pushPlantRole,
   pushPlantUser,
+  pushOwnProfileUpdate,
   pushReading,
   removeArchivedTable,
   removeCustomTable,
@@ -50,6 +54,7 @@ import {
   removeMaintenanceTask,
   removePlantRole,
   removePlantUser,
+  resolveAndBindPlantUser,
 } from './services/cloudSync';
 import { sanitizeUserWithHash } from './utils/passwordHash';
 import { evaluateReadingThresholds } from './utils/thresholds';
@@ -86,15 +91,18 @@ import { Sidebar } from './components/Sidebar';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { DepartmentView } from './components/DepartmentView';
 import { AiAssistant } from './components/AiAssistant';
+import { AiTrainingCenterView } from './components/AiTrainingCenterView';
 import { UserManagement } from './components/UserManagement';
 import { BackupManager } from './components/BackupManager';
 import { ReportsView } from './components/ReportsView';
+import { ProfileView } from './components/ProfileView';
+import { INITIAL_AI_BRAIN_STATE, buildPlantIntelligenceSnapshot } from './utils/plantIntelligence';
 import { SettingsView, THEMES, STYLES, ThemeMode, DARK_THEMES, LIGHT_THEMES, ThemeStylePreset } from './components/SettingsView';
 import { LoginView } from './components/LoginView';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import { SirenOverlay } from './components/SirenOverlay';
 import { SirenBroadcastModal } from './components/SirenBroadcastModal';
-import { AlertTriangle, Bell, Lock, Search, Siren, Users, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Bell, Clock, Lock, RefreshCw, Search, Siren, Users, Volume2, X } from 'lucide-react';
 
 function safeLoadArray<T>(key: string, fallback: T[]): T[] {
   try {
@@ -129,6 +137,7 @@ function sanitizeCustomTables(raw: unknown): CustomTable[] {
                 ...(typeof c.max === 'number' && Number.isFinite(c.max) ? { max: c.max } : {}),
                 ...(c.recordedBy ? { recordedBy: String(c.recordedBy) } : {}),
                 ...(c.recordedAt ? { recordedAt: String(c.recordedAt) } : {}),
+                ...(c.recordedUnit ? { recordedUnit: String(c.recordedUnit) } : {}),
               };
             })
             .filter((c): c is NonNullable<typeof c> => c !== null)
@@ -143,10 +152,13 @@ function sanitizeCustomTables(raw: unknown): CustomTable[] {
       return {
         id: tbl.id,
         title: typeof tbl.title === 'string' && tbl.title.trim() ? tbl.title : 'جدول مخصص',
+        ...(typeof tbl.description === 'string' && tbl.description.trim()
+          ? { description: tbl.description.trim() }
+          : {}),
         targetDepartmentId: typeof tbl.targetDepartmentId === 'string' && tbl.targetDepartmentId.trim() ? tbl.targetDepartmentId : 'all',
         columns: finalCols,
         rows: safeRows,
-        createdBy: typeof tbl.createdBy === 'string' ? tbl.createdBy : 'قسم التصميم',
+        createdBy: typeof tbl.createdBy === 'string' ? tbl.createdBy : 'إدارة البيانات',
         createdAt: typeof tbl.createdAt === 'string' ? tbl.createdAt : new Date().toISOString(),
         ...(typeof tbl.operationalDay === 'string' && tbl.operationalDay.trim()
           ? { operationalDay: tbl.operationalDay.trim() }
@@ -243,7 +255,32 @@ export default function App() {
       const saved = localStorage.getItem('ro_kabo_custom_tables');
       if (!saved) return INITIAL_CUSTOM_TABLES;
       const parsed = JSON.parse(saved);
-      return sanitizeCustomTables(parsed);
+      const sanitized = sanitizeCustomTables(parsed);
+      const migrated = localStorage.getItem('ro_kabo_simple_tables_v2') === '1';
+      if (!migrated) {
+        const legacyIds = new Set(['tbl-pdf-1', 'tbl-pdf-2']);
+        const hasOnlyLegacyOrIncludesLegacy = sanitized.some(
+          (t) =>
+            legacyIds.has(t.id) ||
+            t.title.startsWith('Veolia Daily Log Sheet') ||
+            t.title.startsWith('SWRO UNITS | SWRO UNIT #3')
+        );
+        localStorage.setItem('ro_kabo_simple_tables_v2', '1');
+        if (hasOnlyLegacyOrIncludesLegacy) {
+          const customUserTables = sanitized.filter(
+            (t) =>
+              !legacyIds.has(t.id) &&
+              !t.title.startsWith('Veolia Daily Log Sheet') &&
+              !t.title.startsWith('SWRO UNITS | SWRO UNIT #3')
+          );
+          const existingIds = new Set(customUserTables.map((t) => t.id));
+          const freshDefaults = (INITIAL_CUSTOM_TABLES as CustomTable[]).filter(
+            (t) => !existingIds.has(t.id)
+          );
+          return [...freshDefaults, ...customUserTables];
+        }
+      }
+      return sanitized;
     } catch {
       return INITIAL_CUSTOM_TABLES;
     }
@@ -269,6 +306,12 @@ export default function App() {
       }
       if (r.id === 'founder' && !nextPerms.includes('departments.image')) {
         nextPerms = [...nextPerms, 'departments.image' as PermissionKey];
+      }
+      if (r.id === 'founder' && !nextPerms.includes('ai.training')) {
+        nextPerms = [...nextPerms, 'ai.training' as PermissionKey];
+      }
+      if (r.id === 'founder' && !nextPerms.includes('founder.view')) {
+        nextPerms = [...nextPerms, 'founder.view' as PermissionKey];
       }
       if (
         (r.id === 'founder' || r.id === 'manager' || nextPerms.includes('settings.manage')) &&
@@ -360,6 +403,23 @@ export default function App() {
       return true;
     }
   });
+  const [aiBrain, setAiBrain] = useState<AiBrainState>(() => {
+    try {
+      const raw = localStorage.getItem('ro_kabo_ai_brain');
+      if (!raw) return INITIAL_AI_BRAIN_STATE;
+      const parsed = JSON.parse(raw);
+      return {
+        ...INITIAL_AI_BRAIN_STATE,
+        ...(parsed && typeof parsed === 'object' ? parsed : {}),
+        lessons: Array.isArray(parsed?.lessons) ? parsed.lessons : [],
+        screenProfiles: Array.isArray(parsed?.screenProfiles) ? parsed.screenProfiles : [],
+        courses: parsed?.courses && typeof parsed.courses === 'object' && !Array.isArray(parsed.courses) ? parsed.courses : {},
+        reports: Array.isArray(parsed?.reports) ? parsed.reports : [],
+      };
+    } catch {
+      return INITIAL_AI_BRAIN_STATE;
+    }
+  });
 
   useEffect(() => {
     try {
@@ -430,10 +490,18 @@ export default function App() {
       }
       const localTs = parseTs(local);
       const remoteTs = parseTs(remote);
+      const accessChanged =
+        local.role !== remote.role ||
+        Boolean(local.pendingApproval) !== Boolean(remote.pendingApproval) ||
+        (local.status || 'active') !== (remote.status || 'active') ||
+        (local.departmentId || '') !== (remote.departmentId || '') ||
+        JSON.stringify(local.allowedDepartmentIds || []) !== JSON.stringify(remote.allowedDepartmentIds || []);
       if (remoteTs > localTs) {
-        map.set(remote.id, remote);
-      } else if (remoteTs === localTs && hasHash(remote) && !hasHash(local)) {
-        map.set(remote.id, remote);
+        map.set(remote.id, { ...remote, authUid: remote.authUid || local.authUid });
+      } else if (remoteTs === localTs && (accessChanged || (hasHash(remote) && !hasHash(local)))) {
+        map.set(remote.id, { ...remote, authUid: remote.authUid || local.authUid });
+      } else if (!local.authUid && remote.authUid) {
+        map.set(remote.id, { ...local, authUid: remote.authUid });
       }
     });
     return Array.from(map.values());
@@ -509,11 +577,18 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : -1));
   };
 
+  const reportFirestoreError = (err: unknown, contextLabel?: string): string => {
+    const formatted = formatFirestoreErrorMessage(err);
+    const full = contextLabel ? `${contextLabel}: ${formatted}` : formatted;
+    setSyncError(full);
+    return full;
+  };
+
   const syncCustomTableToCloud = (tbl: CustomTable) => {
     const activeFb = auth.currentUser || fbUser;
     if (activeFb && isUserAuthorizedForSync(activeFb)) {
       pushCustomTable(tbl).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud table sync failed');
+        reportFirestoreError(err, lang === 'en' ? 'Table save failed' : 'فشل حفظ الجدول في Firestore');
       });
     }
   };
@@ -522,8 +597,30 @@ export default function App() {
     const activeFb = auth.currentUser || fbUser;
     if (activeFb && isUserAuthorizedForSync(activeFb)) {
       pushArchivedTable(rec).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud archive sync failed');
+        reportFirestoreError(err, lang === 'en' ? 'Archive save failed' : 'فشل حفظ الأرشيف في Firestore');
       });
+    }
+  };
+
+  const applyResolvedPlantUser = (resolvedUser: User, activateSession = true) => {
+    setUsers((prev) => {
+      const exists = prev.some((u) => u.id === resolvedUser.id);
+      const next = exists
+        ? prev.map((u) => (u.id === resolvedUser.id ? { ...u, ...resolvedUser } : u))
+        : [resolvedUser, ...prev];
+      persistUsersNow(next);
+      return next;
+    });
+    setCurrentUser(resolvedUser);
+    syncActiveDeptForUser(resolvedUser);
+    if (activateSession) {
+      setIsAuthenticated(true);
+      try {
+        localStorage.setItem('ro_kabo_auth_session', resolvedUser.id);
+        sessionStorage.removeItem('ro_kabo_auth_session');
+      } catch {
+        // ignore storage errors
+      }
     }
   };
 
@@ -532,19 +629,58 @@ export default function App() {
       setFbUser(user);
       setAuthReady(true);
       if (user) {
-        const admin = await isFirebaseAdmin(user);
-        setFbAdmin(admin);
-        if (isUserAuthorizedForSync(user) && autoPulledUidRef.current !== user.uid) {
-          autoPulledUidRef.current = user.uid;
-          try {
-            const snap = await pullCloudWorkspace(user, admin);
+        if (!isUserAuthorizedForSync(user)) {
+          setFbAdmin(false);
+          autoPulledUidRef.current = null;
+          cloudHydratedRef.current = false;
+          setSyncError(
+            lang === 'en'
+              ? 'Firebase account email is not verified.'
+              : 'البريد الإلكتروني لحساب Firebase غير موثق.'
+          );
+          return;
+        }
+        try {
+          const admin = await isFirebaseAdmin(user);
+          setFbAdmin(admin);
+          if (autoPulledUidRef.current !== user.uid) {
+            autoPulledUidRef.current = user.uid;
+            setCloudSyncing(true);
+            const resolvedUser = await resolveAndBindPlantUser(user, { allowMissingForAdmin: admin });
+            if (resolvedUser) {
+              applyResolvedPlantUser(resolvedUser, true);
+            }
+            const snap = await pullCloudWorkspace(user, admin, resolvedUser);
             applyCloudSnapshotRef.current?.(snap);
             cloudHydratedRef.current = true;
-            setLastSyncedAt(new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA', { hour: '2-digit', minute: '2-digit' }));
-          } catch (err) {
-            autoPulledUidRef.current = null;
-            setSyncError(err instanceof Error ? err.message : 'Initial cloud sync failed');
+            setSyncError(null);
+            setLastSyncedAt(
+              new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-US' : 'ar-SA', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            );
           }
+        } catch (err) {
+          autoPulledUidRef.current = null;
+          cloudHydratedRef.current = false;
+          const formatted = reportFirestoreError(
+            err,
+            lang === 'en' ? 'Session sync failed' : 'فشل مزامنة الجلسة مع Firestore'
+          );
+          const lower = formatted.toLowerCase();
+          if (lower.includes('تعطيل') || lower.includes('disabled') || lower.includes('لا يوجد مستخدم مطابق')) {
+            setIsAuthenticated(false);
+            try {
+              localStorage.removeItem('ro_kabo_auth_session');
+              sessionStorage.removeItem('ro_kabo_auth_session');
+            } catch {
+              // ignore
+            }
+            await signOut(auth).catch(() => {});
+          }
+        } finally {
+          setCloudSyncing(false);
         }
       } else {
         setFbAdmin(false);
@@ -554,6 +690,7 @@ export default function App() {
       }
     });
     return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -583,6 +720,10 @@ export default function App() {
   useEffect(() => {
     safeSaveStorage('ro_kabo_energy_config', JSON.stringify(energyConfig));
   }, [energyConfig]);
+
+  useEffect(() => {
+    safeSaveStorage('ro_kabo_ai_brain', JSON.stringify(aiBrain));
+  }, [aiBrain]);
 
   useEffect(() => {
     safeSaveStorage('ro_kabo_departments', JSON.stringify(departments));
@@ -1012,12 +1153,51 @@ export default function App() {
     if (snap.maintenance.length > 0) setMaintenanceTasks(snap.maintenance);
     if (snap.inventory.length > 0) setInventoryItems(snap.inventory);
     if (snap.alerts.length > 0) setAlerts(snap.alerts);
-    if (snap.roles.length > 0) setRoles(snap.roles);
-    if (snap.users.length > 0) {
+    if (snap.roles.length > 0) {
+      setRoles((prev) => {
+        const byId = new Map<string, RoleDefinition>();
+        DEFAULT_ROLES.forEach((r) => byId.set(r.id, r));
+        prev.forEach((r) => byId.set(r.id, r));
+        snap.roles.forEach((r) => byId.set(r.id, r));
+        return Array.from(byId.values()).map((r) => {
+          let nextPerms = r.permissions;
+          if ((r.id === 'founder' || r.id === 'manager') && !nextPerms.includes('departments.view_all')) {
+            nextPerms = [...nextPerms, 'departments.view_all' as PermissionKey];
+          }
+          if ((r.id === 'founder' || r.id === 'manager') && !nextPerms.includes('departments.manage')) {
+            nextPerms = [...nextPerms, 'departments.manage' as PermissionKey];
+          }
+          if (r.id === 'founder' && !nextPerms.includes('departments.image')) {
+            nextPerms = [...nextPerms, 'departments.image' as PermissionKey];
+          }
+          if (r.id === 'founder' && !nextPerms.includes('ai.training')) {
+            nextPerms = [...nextPerms, 'ai.training' as PermissionKey];
+          }
+          if (r.id === 'founder' && !nextPerms.includes('founder.view')) {
+            nextPerms = [...nextPerms, 'founder.view' as PermissionKey];
+          }
+          if (
+            (r.id === 'founder' || r.id === 'manager' || nextPerms.includes('settings.manage')) &&
+            !nextPerms.includes('settings.view')
+          ) {
+            nextPerms = [...nextPerms, 'settings.view' as PermissionKey];
+          }
+          return nextPerms === r.permissions ? r : { ...r, permissions: nextPerms };
+        });
+      });
+    }
+    if (snap.users.length > 0 || snap.resolvedUser) {
       setUsers((prev) => {
-        const merged = mergeUsersPreferNewest(prev, snap.users);
+        const incomingUsers = snap.resolvedUser
+          ? [snap.resolvedUser, ...snap.users.filter((u) => u.id !== snap.resolvedUser?.id)]
+          : snap.users;
+        const merged = mergeUsersPreferNewest(prev, incomingUsers);
         persistUsersNow(merged);
-        setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
+        if (snap.resolvedUser) {
+          setCurrentUser(merged.find((u) => u.id === snap.resolvedUser?.id) || snap.resolvedUser);
+        } else {
+          setCurrentUser((cur) => merged.find((u) => u.id === cur.id) || merged[0] || cur);
+        }
         return merged;
       });
     }
@@ -1065,6 +1245,22 @@ export default function App() {
       const next = { ...DEFAULT_ENERGY_CONFIG, ...(stateMap.energyConfig.value as Partial<EnergyCostConfig>) };
       lastPushedStateRef.current.energyConfig = JSON.stringify(next);
       setEnergyConfig(next);
+    }
+    if (stateMap.aiBrain?.value && typeof stateMap.aiBrain.value === 'object' && !Array.isArray(stateMap.aiBrain.value)) {
+      const remoteBrain = stateMap.aiBrain.value as Partial<AiBrainState>;
+      setAiBrain((prev) => {
+        const merged: AiBrainState = {
+          ...INITIAL_AI_BRAIN_STATE,
+          ...prev,
+          ...remoteBrain,
+          lessons: Array.isArray(remoteBrain.lessons) ? remoteBrain.lessons : prev.lessons,
+          screenProfiles: Array.isArray(remoteBrain.screenProfiles) ? remoteBrain.screenProfiles : prev.screenProfiles,
+          courses: remoteBrain.courses && typeof remoteBrain.courses === 'object' && !Array.isArray(remoteBrain.courses) ? remoteBrain.courses : prev.courses,
+          reports: Array.isArray(remoteBrain.reports) ? remoteBrain.reports : prev.reports,
+        };
+        lastPushedStateRef.current.aiBrain = JSON.stringify(merged);
+        return merged;
+      });
     }
     if (stateMap.branding?.value && typeof stateMap.branding.value === 'object' && !Array.isArray(stateMap.branding.value)) {
       const remoteBranding = stateMap.branding.value as Partial<BrandingConfig>;
@@ -1130,6 +1326,14 @@ export default function App() {
     launcherLayout,
   };
 
+  const compactAiBrainForCloud: AiBrainState = {
+    ...aiBrain,
+    lessons: (aiBrain.lessons || []).slice(0, 80),
+    screenProfiles: (aiBrain.screenProfiles || []).slice(0, 30),
+    courses: aiBrain.courses || {},
+    reports: (aiBrain.reports || []).slice(0, 12),
+  };
+
   const workOrdersJson = JSON.stringify(workOrders);
   const libraryItemsJson = JSON.stringify(libraryItems);
   const auditLogsJson = JSON.stringify(trimmedAuditLogs);
@@ -1137,10 +1341,13 @@ export default function App() {
   const energyConfigJson = JSON.stringify(energyConfig);
   const brandingJson = JSON.stringify(sanitizedBranding);
   const uiPrefsJson = JSON.stringify(uiPrefsPayload);
+  const aiBrainJson = JSON.stringify(compactAiBrainForCloud);
 
   useEffect(() => {
     const activeFb = auth.currentUser || fbUser;
     if (!activeFb || !isUserAuthorizedForSync(activeFb) || !cloudHydratedRef.current) return;
+    const liveUser = usersRef.current.find((u) => u.id === currentUser.id) || currentUser;
+    if (liveUser.role === 'guest') return;
 
     const entries: Array<[string, string, unknown]> = [
       ['workOrders', workOrdersJson, workOrders],
@@ -1150,6 +1357,7 @@ export default function App() {
       ['energyConfig', energyConfigJson, energyConfig],
       ['branding', brandingJson, sanitizedBranding],
       ['uiPrefs', uiPrefsJson, uiPrefsPayload],
+      ['aiBrain', aiBrainJson, compactAiBrainForCloud],
     ];
 
     const dirty = entries.filter(([id, json]) => lastPushedStateRef.current[id] !== json);
@@ -1158,20 +1366,22 @@ export default function App() {
     const timer = window.setTimeout(() => {
       const currentFb = auth.currentUser || fbUser;
       if (!currentFb || !isUserAuthorizedForSync(currentFb) || !cloudHydratedRef.current) return;
+      const latestUser = usersRef.current.find((u) => u.id === currentUser.id) || currentUser;
+      if (latestUser.role === 'guest') return;
       dirty.forEach(([id, json, value]) => {
         pushAppState(id, value)
           .then(() => {
             lastPushedStateRef.current[id] = json;
           })
           .catch((err) => {
-            setSyncError(err instanceof Error ? err.message : `Cloud sync failed (${id})`);
+            reportFirestoreError(err, `Cloud sync failed (${id})`);
           });
       });
     }, 1800);
 
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workOrdersJson, libraryItemsJson, auditLogsJson, thresholdsJson, energyConfigJson, brandingJson, uiPrefsJson, fbUser]);
+  }, [workOrdersJson, libraryItemsJson, auditLogsJson, thresholdsJson, energyConfigJson, brandingJson, uiPrefsJson, aiBrainJson, fbUser, currentUser.id, currentUser.role]);
 
   // Sound settings & alerts modal
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -1439,6 +1649,61 @@ export default function App() {
     : customTables.filter((t) => t.targetDepartmentId === 'all' || allowedDeptIds.has(t.targetDepartmentId));
   const canManageSettings = activeUser.role === 'founder' || can('settings.manage');
   const canViewSettings = canManageSettings || can('settings.view');
+  const canTrainAi = activeUser.role === 'founder' || can('ai.training');
+  const isFounderActor = activeUser.role === 'founder';
+  const canViewFounder = isFounderActor || can('founder.view');
+  const founderUsersList = users.filter((u) => u.role === 'founder');
+  const founderIdSet = new Set(founderUsersList.map((u) => u.id));
+  const founderTokens = Array.from(
+    new Set(
+      founderUsersList.flatMap((u) =>
+        [u.name, u.email, u.username]
+          .filter((v): v is string => typeof v === 'string' && v.trim().length >= 3)
+          .map((v) => v.trim().toLowerCase())
+      )
+    )
+  );
+  const maskFounderText = (val: string | undefined): string => {
+    const s = String(val || '');
+    if (canViewFounder || !s) return s;
+    const lower = s.toLowerCase();
+    return founderTokens.some((tok) => lower.includes(tok))
+      ? (lang === 'en' ? 'Plant Management' : 'إدارة المحطة')
+      : s;
+  };
+  const visibleUsersForStaff = canViewFounder
+    ? users
+    : users.filter((u) => u.role !== 'founder');
+  const visibleRolesForStaff = canViewFounder
+    ? roles
+    : roles.filter((r) => r.id !== 'founder');
+  const visibleAuditLogsForStaff = canViewFounder
+    ? auditLogs
+    : auditLogs.filter((l) => {
+        if (founderIdSet.has(l.actorId)) return false;
+        const hay = `${l.actorName} ${l.action} ${l.details}`.toLowerCase();
+        return !founderTokens.some((tok) => hay.includes(tok));
+      });
+  const displayReadings = canViewFounder
+    ? visibleReadings
+    : visibleReadings.map((r) => ({ ...r, recordedBy: maskFounderText(r.recordedBy) }));
+  const displayCustomTables = canViewFounder
+    ? visibleCustomTables
+    : visibleCustomTables.map((t) => ({ ...t, createdBy: maskFounderText(t.createdBy) }));
+  const displayArchivedTables = canViewFounder
+    ? visibleArchivedTables
+    : visibleArchivedTables.map((a) => ({
+        ...a,
+        createdBy: maskFounderText(a.createdBy),
+        ...(a.approvedBy ? { approvedBy: maskFounderText(a.approvedBy) } : {}),
+      }));
+  const displayHandovers = canViewFounder
+    ? handovers
+    : handovers.map((h) => ({
+        ...h,
+        fromUser: maskFounderText(h.fromUser),
+        ...(h.acceptedBy ? { acceptedBy: maskFounderText(h.acceptedBy) } : {}),
+      }));
   const canBroadcastSiren =
     activeUser.role === 'founder' ||
     activeUser.role === 'manager' ||
@@ -1466,6 +1731,38 @@ export default function App() {
   const visibleWorkOrders = canAccessAllDepts
     ? workOrders
     : workOrders.filter((w) => allowedDeptIds.has(w.departmentId));
+  const displayWorkOrders = canViewFounder
+    ? visibleWorkOrders
+    : visibleWorkOrders.map((w) => ({
+        ...w,
+        reportedBy: maskFounderText(w.reportedBy),
+        ...(w.assignedTo ? { assignedTo: maskFounderText(w.assignedTo) } : {}),
+      }));
+
+  const livePlantContextPayload = {
+    plantSnapshot: buildPlantIntelligenceSnapshot({
+      departments: visibleDepartments,
+      readings: displayReadings,
+      customTables: displayCustomTables,
+      alerts: visibleAlerts,
+      workOrders: displayWorkOrders,
+      handovers: displayHandovers,
+      maintenanceTasks,
+      thresholds,
+      energyConfig,
+      lang,
+    }),
+    trainedRulesCount: aiBrain.lessons.length,
+    learnedControlScreensCount: aiBrain.screenProfiles.length,
+    trainedKnowledgeLines: aiBrain.lessons
+      .slice(0, 12)
+      .map((l) => `[${l.category}] ${l.title}: ${l.content}`),
+    controlScreenProfiles: aiBrain.screenProfiles.slice(0, 8).map((s) => ({
+      screenName: s.screenName,
+      departmentId: s.departmentId,
+      detectedTags: s.detectedTags.slice(0, 8),
+    })),
+  };
 
   const handleToggleSound = () => {
     setSoundEnabled((prev) => {
@@ -1660,6 +1957,14 @@ export default function App() {
 
   // Open searchable staff switcher modal
   const handleSwitchUser = () => {
+    if (activeUser.role === 'guest' && !fbAdmin) {
+      setSyncMessage(
+        lang === 'en'
+          ? 'Your account is read-only Guest pending admin approval. Account switching is disabled.'
+          : 'حسابك حالياً بصلاحية ضيف (قراءة فقط) وبانتظار موافقة المسؤول؛ لا يمكن التبديل إلى حساب آخر.'
+      );
+      return;
+    }
     setUserSwitchSearch('');
     setShowUserSwitcherModal(true);
   };
@@ -1712,8 +2017,10 @@ export default function App() {
       'system',
       `تم تعديل القسم "${prevDept.name}" إلى "${trimmedName}" (${nextCode})`
     );
-    if (fbUser && fbUser.emailVerified) {
-      void pushDepartment({ ...prevDept, name: trimmedName, code: nextCode, description: nextDesc }).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushDepartment({ ...prevDept, name: trimmedName, code: nextCode, description: nextDesc }).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Department update failed' : 'فشل تحديث القسم في Firestore');
+      });
     }
   };
 
@@ -1731,9 +2038,13 @@ export default function App() {
         ? `تم إضافة/تغيير صورة القسم "${prevDept.name}"`
         : `تم حذف صورة القسم "${prevDept.name}"`
     );
-    if (fbUser && fbUser.emailVerified) {
-      void pushDepartmentImage(deptId, imageDataUrl).catch(() => {});
-      void pushDepartment({ ...prevDept, image: imageDataUrl || undefined }).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushDepartmentImage(deptId, imageDataUrl).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Department image upload failed' : 'فشل حفظ صورة القسم في Firestore');
+      });
+      void pushDepartment({ ...prevDept, image: imageDataUrl || undefined }).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Department update failed' : 'فشل تحديث القسم في Firestore');
+      });
     }
   };
 
@@ -1849,8 +2160,10 @@ export default function App() {
     const deptName = departments.find((d) => d.id === newReading.departmentId)?.name || 'القسم';
     logAudit('إضافة قراءة جديدة', 'data', `${deptName}: ${newReading.notes.slice(0, 120)}`);
 
-    if (fbUser && fbUser.emailVerified) {
-      void pushReading(newReading).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushReading(newReading).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Reading sync failed' : 'فشل حفظ القراءة في Firestore');
+      });
     }
 
     // Automatic threshold alert or warning/critical reading alert
@@ -1867,8 +2180,10 @@ export default function App() {
         resolved: false,
       };
       setAlerts((prev) => [autoAlert, ...prev]);
-      if (fbUser && fbUser.emailVerified) {
-        void pushAlert(autoAlert).catch(() => {});
+      if (fbUser && isUserAuthorizedForSync(fbUser)) {
+        void pushAlert(autoAlert).catch((err) => {
+          reportFirestoreError(err, lang === 'en' ? 'Alert sync failed' : 'فشل حفظ التنبيه في Firestore');
+        });
       }
     } else if (newReading.status !== 'normal') {
       const newAlert: PlantAlert = {
@@ -1880,9 +2195,25 @@ export default function App() {
         resolved: false,
       };
       setAlerts((prev) => [newAlert, ...prev]);
-      if (fbUser && fbUser.emailVerified) {
-        void pushAlert(newAlert).catch(() => {});
+      if (fbUser && isUserAuthorizedForSync(fbUser)) {
+        void pushAlert(newAlert).catch((err) => {
+          reportFirestoreError(err, lang === 'en' ? 'Alert sync failed' : 'فشل حفظ التنبيه في Firestore');
+        });
       }
+    }
+  };
+
+  const handlePushPlantAlert = (alertData: Omit<PlantAlert, 'id' | 'timestamp'>) => {
+    const entry: PlantAlert = {
+      ...alertData,
+      id: `alt-ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+    };
+    setAlerts((prev) => [entry, ...prev]);
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushAlert(entry).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Alert sync failed' : 'فشل حفظ التنبيه في Firestore');
+      });
     }
   };
 
@@ -1907,8 +2238,10 @@ export default function App() {
     };
     setHandovers((prev) => [entry, ...prev]);
     logAudit('تسليم وردية', 'data', `تم تسجيل تسليم وردية جديد من ${entry.fromUser}`);
-    if (fbUser && fbUser.emailVerified) {
-      void pushHandoverCreate(entry).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushHandoverCreate(entry).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Handover sync failed' : 'فشل حفظ تسليم الوردية في Firestore');
+      });
     }
   };
 
@@ -1922,8 +2255,10 @@ export default function App() {
       )
     );
     logAudit('استلام وتوقيع وردية', 'data', `تم استلام الوردية بواسطة ${acceptedBy}`);
-    if (fbUser && fbUser.emailVerified) {
-      void pushHandoverAccept(handoverId, acceptedBy, acceptedNote).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushHandoverAccept(handoverId, acceptedBy, acceptedNote).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Handover accept failed' : 'فشل اعتماد تسليم الوردية في Firestore');
+      });
     }
   };
 
@@ -1934,8 +2269,10 @@ export default function App() {
       ownerId: fbUser?.uid,
     };
     setMaintenanceTasks((prev) => [created, ...prev]);
-    if (fbUser && fbUser.emailVerified) {
-      void pushMaintenanceTask(created).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushMaintenanceTask(created).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Maintenance save failed' : 'فشل حفظ مهمة الصيانة في Firestore');
+      });
     }
   };
 
@@ -1955,8 +2292,10 @@ export default function App() {
       lastCompletedBy: completedBy,
     };
     setMaintenanceTasks((prev) => prev.map((t) => (t.id === taskId ? updatedTask : t)));
-    if (fbUser && fbUser.emailVerified) {
-      void pushMaintenanceTask(updatedTask).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushMaintenanceTask(updatedTask).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Maintenance update failed' : 'فشل تحديث مهمة الصيانة في Firestore');
+      });
     }
 
     // Auto-deduct linked spare part from warehouse inventory
@@ -1966,8 +2305,10 @@ export default function App() {
         const nextQty = Math.max(0, Math.round((targetItem.quantity - task.sparePartQty) * 100) / 100);
         const updatedItem: InventoryItem = { ...targetItem, quantity: nextQty };
         setInventoryItems((prev) => prev.map((i) => (i.id === targetItem.id ? updatedItem : i)));
-        if (fbUser && fbUser.emailVerified) {
-          void pushInventoryItem(updatedItem).catch(() => {});
+        if (fbUser && isUserAuthorizedForSync(fbUser)) {
+          void pushInventoryItem(updatedItem).catch((err) => {
+            reportFirestoreError(err, lang === 'en' ? 'Inventory update failed' : 'فشل تحديث المخزون في Firestore');
+          });
         }
         if (nextQty <= targetItem.minQuantity) {
           const lowAlert: PlantAlert = {
@@ -1979,8 +2320,10 @@ export default function App() {
             resolved: false,
           };
           setAlerts((prev) => [lowAlert, ...prev]);
-          if (fbUser && fbUser.emailVerified) {
-            void pushAlert(lowAlert).catch(() => {});
+          if (fbUser && isUserAuthorizedForSync(fbUser)) {
+            void pushAlert(lowAlert).catch((err) => {
+              reportFirestoreError(err, lang === 'en' ? 'Alert sync failed' : 'فشل حفظ التنبيه في Firestore');
+            });
           }
         }
       }
@@ -1990,8 +2333,10 @@ export default function App() {
 
   const handleDeleteMaintenanceTask = (taskId: string) => {
     setMaintenanceTasks((prev) => prev.filter((t) => t.id !== taskId));
-    if (fbUser && fbUser.emailVerified) {
-      void removeMaintenanceTask(taskId).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void removeMaintenanceTask(taskId).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Maintenance delete failed' : 'فشل حذف مهمة الصيانة من Firestore');
+      });
     }
   };
 
@@ -2002,8 +2347,10 @@ export default function App() {
       ownerId: fbUser?.uid,
     };
     setInventoryItems((prev) => [created, ...prev]);
-    if (fbUser && fbUser.emailVerified) {
-      void pushInventoryItem(created).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushInventoryItem(created).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Inventory save failed' : 'فشل حفظ صنف المخزون في Firestore');
+      });
     }
   };
 
@@ -2013,15 +2360,19 @@ export default function App() {
     const nextQty = Math.max(0, Math.round((item.quantity + delta) * 100) / 100);
     const updated: InventoryItem = { ...item, quantity: nextQty };
     setInventoryItems((prev) => prev.map((i) => (i.id === itemId ? updated : i)));
-    if (fbUser && fbUser.emailVerified) {
-      void pushInventoryItem(updated).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void pushInventoryItem(updated).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Inventory adjust failed' : 'فشل تعديل المخزون في Firestore');
+      });
     }
   };
 
   const handleDeleteInventoryItem = (itemId: string) => {
     setInventoryItems((prev) => prev.filter((i) => i.id !== itemId));
-    if (fbUser && fbUser.emailVerified) {
-      void removeInventoryItem(itemId).catch(() => {});
+    if (fbUser && isUserAuthorizedForSync(fbUser)) {
+      void removeInventoryItem(itemId).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Inventory delete failed' : 'فشل حذف صنف المخزون من Firestore');
+      });
     }
   };
 
@@ -2111,13 +2462,34 @@ export default function App() {
   const handleSignInGoogle = async () => {
     setSyncError(null);
     setSyncMessage(null);
+    setCloudSyncing(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       setFbUser(cred.user);
       const admin = await isFirebaseAdmin(cred.user);
       setFbAdmin(admin);
-      setSyncMessage(lang === 'en' ? 'Connected to Google Cloud Sync.' : 'تم ربط حساب Google بنجاح.');
+
+      autoPulledUidRef.current = cred.user.uid;
+      const resolvedUser = await resolveAndBindPlantUser(cred.user, { allowMissingForAdmin: admin });
+      if (resolvedUser) {
+        applyResolvedPlantUser(resolvedUser, true);
+      }
+      const snap = await pullCloudWorkspace(cred.user, admin, resolvedUser);
+      applyCloudSnapshotRef.current?.(snap);
+      cloudHydratedRef.current = true;
+      setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
+      if (resolvedUser?.role === 'guest' && resolvedUser?.pendingApproval) {
+        setSyncMessage(
+          lang === 'en'
+            ? 'Signed in as read-only Guest pending administrator approval and role assignment.'
+            : 'تم تسجيل الدخول بحساب Google بصلاحية ضيف (قراءة فقط) — بانتظار موافقة المسؤول وتعيين دورك والأقسام المسموحة لك.'
+        );
+      } else {
+        setSyncMessage(lang === 'en' ? 'Connected to Google Cloud Sync.' : 'تم ربط حساب Google ومزامنة البيانات بنجاح.');
+      }
     } catch (err: any) {
+      autoPulledUidRef.current = null;
+      cloudHydratedRef.current = false;
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('auth/unauthorized-domain')) {
         setSyncError(
@@ -2126,8 +2498,13 @@ export default function App() {
             : 'النطاق (Domain) غير مرخص في منصة Firebase. يرجى إضافته في لوحة تحكم Firebase > Authentication > Settings > Authorized domains.'
         );
       } else {
-        setSyncError(msg);
+        const formatted = reportFirestoreError(err, lang === 'en' ? 'Google sign-in / Firestore sync failed' : 'فشل تسجيل الدخول أو المزامنة مع Firestore');
+        if (formatted.includes('تعطيل') || formatted.includes('disabled') || formatted.includes('لا يوجد مستخدم مطابق')) {
+          await signOut(auth).catch(() => {});
+        }
       }
+    } finally {
+      setCloudSyncing(false);
     }
   };
 
@@ -2141,7 +2518,7 @@ export default function App() {
       lastPushedStateRef.current = {};
       setSyncMessage(lang === 'en' ? 'Disconnected from cloud sync.' : 'تم فصل المزامنة السحابية.');
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Sign out error');
+      reportFirestoreError(err, lang === 'en' ? 'Sign out error' : 'خطأ في تسجيل الخروج');
     }
   };
 
@@ -2151,7 +2528,13 @@ export default function App() {
     setSyncError(null);
     setSyncMessage(null);
     try {
-      const snap = await pullCloudWorkspace(fbUser, fbAdmin);
+      const admin = await isFirebaseAdmin(fbUser);
+      setFbAdmin(admin);
+      const resolvedUser = await resolveAndBindPlantUser(fbUser, { allowMissingForAdmin: admin });
+      if (resolvedUser) {
+        applyResolvedPlantUser(resolvedUser, true);
+      }
+      const snap = await pullCloudWorkspace(fbUser, admin, resolvedUser);
       applyCloudSnapshot(snap);
       cloudHydratedRef.current = true;
       setLastSyncedAt(new Date().toLocaleTimeString(getLocale(lang), { hour: '2-digit', minute: '2-digit' }));
@@ -2161,7 +2544,8 @@ export default function App() {
           : 'تم سحب أحدث بيانات التطبيق والجداول والأرشيف والإعدادات والمستخدمين والأدوار وكلمات المرور من السحابة بنجاح.'
       );
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Sync failed');
+      cloudHydratedRef.current = false;
+      reportFirestoreError(err, lang === 'en' ? 'Cloud pull failed' : 'فشل سحب البيانات من Firestore');
     } finally {
       setCloudSyncing(false);
     }
@@ -2236,19 +2620,19 @@ export default function App() {
             : `تم رفع جميع البيانات والإعدادات والصور (${successes} عنصراً) إلى السحابة بنجاح.`
         );
       } else if (successes > 0) {
-        const firstReason = failures[0].reason instanceof Error ? failures[0].reason.message : String(failures[0].reason || '');
+        const firstReason = formatFirestoreErrorMessage(failures[0].reason);
         setSyncMessage(
           lang === 'en'
             ? `Uploaded ${successes} items to cloud (${failures.length} items skipped).`
             : `تم رفع ${successes} عنصراً بنجاح، وتخطي ${failures.length} عناصر.`
         );
-        if (firstReason) setSyncError(firstReason.slice(0, 260));
+        if (firstReason) setSyncError(firstReason);
       } else {
         const firstErr = failures[0].reason;
         throw firstErr instanceof Error ? firstErr : new Error('Upload failed');
       }
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Upload failed');
+      reportFirestoreError(err, lang === 'en' ? 'Cloud upload failed' : 'فشل الرفع إلى Firestore');
     } finally {
       setCloudSyncing(false);
     }
@@ -2263,8 +2647,7 @@ export default function App() {
       await pushPlantUser(userObj);
       return { synced: true };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Cloud user sync failed';
-      setSyncError(msg);
+      const msg = reportFirestoreError(err, lang === 'en' ? 'User sync failed' : 'فشل مزامنة المستخدم');
       return { synced: false, error: msg };
     }
   };
@@ -2273,13 +2656,19 @@ export default function App() {
     const activeFb = auth.currentUser || fbUser;
     if (activeFb && isUserAuthorizedForSync(activeFb)) {
       pushPlantRole(roleObj).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud role sync failed');
+        reportFirestoreError(err, lang === 'en' ? 'Role sync failed' : 'فشل مزامنة الدور');
       });
     }
   };
 
   const handleAddUser = async (newUser: User): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
     try {
+      if (newUser.role === 'founder' && !isFounderActor) {
+        return {
+          ok: false,
+          error: lang === 'en' ? 'Only the Founder can assign the Founder role.' : 'لا يمكن تعيين دور المؤسس إلا من قِبل المؤسس فقط.',
+        };
+      }
       const sanitized = await sanitizeUserWithHash(newUser);
       const next = [sanitized, ...usersRef.current];
       const savedLocal = persistUsersNow(next);
@@ -2308,9 +2697,27 @@ export default function App() {
   const handleUpdateUser = async (updatedUser: User): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
     try {
       const existing = usersRef.current.find((u) => u.id === updatedUser.id);
+      if (existing?.role === 'founder' && !canViewFounder) {
+        return {
+          ok: false,
+          error: lang === 'en' ? 'Not permitted to modify this account.' : 'ليس لديك صلاحية لتعديل هذا الحساب.',
+        };
+      }
+      if (updatedUser.role === 'founder' && existing?.role !== 'founder' && !isFounderActor) {
+        return {
+          ok: false,
+          error: lang === 'en' ? 'Only the Founder can assign the Founder role.' : 'لا يمكن تعيين دور المؤسس إلا من قِبل المؤسس فقط.',
+        };
+      }
       const mergedInput: User = {
         ...updatedUser,
         passwordHash: updatedUser.passwordHash || existing?.passwordHash,
+        authUid: updatedUser.authUid || existing?.authUid,
+        ...(existing?.pendingApproval && updatedUser.role !== 'guest'
+          ? { pendingApproval: false }
+          : existing?.pendingApproval !== undefined && updatedUser.pendingApproval === undefined
+          ? { pendingApproval: existing.pendingApproval }
+          : {}),
       };
       const sanitized = await sanitizeUserWithHash(mergedInput);
       const next = usersRef.current.map((u) => (u.id === sanitized.id ? sanitized : u));
@@ -2333,6 +2740,61 @@ export default function App() {
       return { ok: true, syncedCloud: cloud.synced, error: cloud.error };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to update user password';
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const handleUpdateOwnProfile = async (
+    updatedUser: User
+  ): Promise<{ ok: boolean; syncedCloud?: boolean; error?: string }> => {
+    try {
+      const existing = usersRef.current.find((u) => u.id === updatedUser.id);
+      const mergedInput: User = {
+        ...updatedUser,
+        passwordHash: updatedUser.passwordHash || existing?.passwordHash,
+        authUid: updatedUser.authUid || existing?.authUid,
+      };
+      const sanitized = await sanitizeUserWithHash(mergedInput);
+      const next = usersRef.current.map((u) => (u.id === sanitized.id ? sanitized : u));
+      const savedLocal = persistUsersNow(next);
+      setUsers(next);
+      setCurrentUser((prev) => (prev.id === sanitized.id ? sanitized : prev));
+
+      let syncedCloud = false;
+      let cloudError: string | undefined;
+      const activeFb = auth.currentUser || fbUser;
+      if (activeFb && isUserAuthorizedForSync(activeFb)) {
+        try {
+          if (fbAdmin && sanitized.email !== existing?.email) {
+            await pushPlantUser(sanitized);
+            syncedCloud = true;
+          } else {
+            syncedCloud = await pushOwnProfileUpdate(sanitized);
+          }
+        } catch (err) {
+          cloudError = reportFirestoreError(
+            err,
+            lang === 'en' ? 'Profile cloud sync failed' : 'فشل مزامنة الملف الشخصي'
+          );
+        }
+      }
+
+      logAudit('تحديث الملف الشخصي', 'users', `قام "${sanitized.name}" بتحديث بياناته الشخصية`);
+      if (!savedLocal && !syncedCloud) {
+        return {
+          ok: false,
+          syncedCloud: false,
+          error:
+            cloudError ||
+            (lang === 'en'
+              ? 'Could not save profile changes locally or to cloud.'
+              : 'تعذّر حفظ تعديلات الملف الشخصي محلياً أو سحابياً.'),
+        };
+      }
+      return { ok: true, syncedCloud, error: cloudError };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update profile';
       setSyncError(msg);
       return { ok: false, error: msg };
     }
@@ -2370,7 +2832,7 @@ export default function App() {
     const activeFb = auth.currentUser || fbUser;
     if (activeFb && isUserAuthorizedForSync(activeFb)) {
       removePlantUser(userId).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud user delete failed');
+        reportFirestoreError(err, lang === 'en' ? 'Cloud user delete failed' : 'فشل حذف المستخدم من Firestore');
       });
     }
     if (target) {
@@ -2382,12 +2844,23 @@ export default function App() {
     const target = usersRef.current.find((u) => u.id === userId);
     const roleName = roles.find((r) => r.id === roleId)?.name || roleId;
     if (!target) return;
-    const nextUser: User = { ...target, role: roleId };
+    const isApproving = Boolean(target.pendingApproval && roleId !== 'guest');
+    const nextUser: User = {
+      ...target,
+      role: roleId,
+      ...(isApproving ? { pendingApproval: false } : {}),
+    };
     const next = usersRef.current.map((u) => (u.id === userId ? nextUser : u));
     persistUsersNow(next);
     setUsers(next);
     void syncUserToCloudIfReady(nextUser);
-    logAudit('تعيين دور', 'roles', `تم تغيير دور "${target.name}" إلى "${roleName}"`);
+    logAudit(
+      isApproving ? 'اعتماد وتعيين دور' : 'تعيين دور',
+      'roles',
+      isApproving
+        ? `تمت الموافقة على "${target.name}" وتعيين دوره إلى "${roleName}"`
+        : `تم تغيير دور "${target.name}" إلى "${roleName}"`
+    );
   };
 
   const handleResetPassword = async (
@@ -2438,24 +2911,34 @@ export default function App() {
   };
 
   const handleSaveRole = (role: RoleDefinition) => {
-    const exists = roles.some((r) => r.id === role.id);
-    setRoles((prev) => (exists ? prev.map((r) => (r.id === role.id ? role : r)) : [...prev, role]));
-    syncRoleToCloudIfReady(role);
+    if (role.id === 'founder' && !isFounderActor) return;
+    const prevRole = roles.find((r) => r.id === role.id);
+    let safePerms = [...role.permissions];
+    if (!isFounderActor) {
+      const prevHasFounderView = Boolean(prevRole?.permissions.includes('founder.view'));
+      safePerms = safePerms.filter((p) => p !== 'founder.view');
+      if (prevHasFounderView) safePerms.push('founder.view');
+    }
+    const safeRole: RoleDefinition = { ...role, permissions: safePerms };
+    const exists = roles.some((r) => r.id === safeRole.id);
+    setRoles((prev) => (exists ? prev.map((r) => (r.id === safeRole.id ? safeRole : r)) : [...prev, safeRole]));
+    syncRoleToCloudIfReady(safeRole);
     logAudit(
       exists ? 'تعديل دور' : 'إنشاء دور',
       'roles',
-      `${exists ? 'تحديث صلاحيات' : 'إنشاء'} دور "${role.name}" (${role.permissions.length} صلاحية)`
+      `${exists ? 'تحديث صلاحيات' : 'إنشاء'} دور "${safeRole.name}" (${safeRole.permissions.length} صلاحية)`
     );
   };
 
   const handleDeleteRole = (roleId: string) => {
+    if (roleId === 'founder') return;
     const target = roles.find((r) => r.id === roleId);
     const affected = users.filter((u) => u.role === roleId).map((u) => ({ ...u, role: 'member' }));
     setRoles((prev) => prev.filter((r) => r.id !== roleId));
     setUsers((prev) => prev.map((u) => (u.role === roleId ? { ...u, role: 'member' } : u)));
     if (fbUser && isUserAuthorizedForSync(fbUser)) {
       removePlantRole(roleId).catch((err) => {
-        setSyncError(err instanceof Error ? err.message : 'Cloud role delete failed');
+        reportFirestoreError(err, lang === 'en' ? 'Cloud role delete failed' : 'فشل حذف الدور من Firestore');
       });
       affected.forEach((u) => syncUserToCloudIfReady(u));
     }
@@ -2529,6 +3012,13 @@ export default function App() {
     }
     setShowWelcome(false);
     setIsAuthenticated(false);
+    if (auth.currentUser) {
+      autoPulledUidRef.current = null;
+      cloudHydratedRef.current = false;
+      void signOut(auth).catch((err) => {
+        reportFirestoreError(err, lang === 'en' ? 'Firebase sign out failed' : 'فشل تسجيل الخروج من Firebase');
+      });
+    }
   };
 
   const handleRequestPasswordReset = (userId: string) => {
@@ -2569,6 +3059,9 @@ export default function App() {
           onToggleLang={toggleLang}
           onLoginSuccess={handleLoginSuccess}
           onRequestPasswordReset={handleRequestPasswordReset}
+          onGoogleLogin={handleSignInGoogle}
+          cloudError={syncError}
+          cloudLoading={cloudSyncing}
         />
         {activeSiren && dismissedSirenId !== activeSiren.id && (
           <SirenOverlay
@@ -2587,77 +3080,145 @@ export default function App() {
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className="min-h-screen flex flex-col font-['Cairo'] select-none transition-colors duration-300"
-      style={{ backgroundColor: activeTheme.bg, color: activeTheme.text }}
+      className="min-h-screen w-full flex justify-center font-['Cairo'] select-none transition-colors duration-300"
+      style={{ backgroundColor: activeTheme.cardAlt, color: activeTheme.text }}
     >
-      {/* Top Navbar */}
-      <Navbar
-        currentUser={activeUser}
-        onSwitchUser={handleSwitchUser}
-        onLogout={handleLogout}
-        soundEnabled={soundEnabled}
-        onToggleSound={handleToggleSound}
-        alertCount={activeAlertsCount}
-        onOpenAlerts={() => setShowAlertsModal(true)}
-        onTriggerBackup={() => navigateTo('backup')}
-        onToggleMobileMenu={() => setMobileMenuOpen(prev => !prev)}
-        activeTheme={activeTheme}
-        appLogo={branding.appLogo}
-        lang={lang}
-        onToggleLang={toggleLang}
-        canBroadcastSiren={canBroadcastSiren}
-        onOpenSiren={() => {
-          void unlockAudio();
-          setShowSirenModal(true);
-        }}
-        hasActiveSiren={Boolean(activeSiren)}
-        aiEnabled={aiEnabled}
-        onToggleAi={() => setAiEnabled(prev => !prev)}
-      />
+      <div
+        className="w-full max-w-[430px] min-h-screen flex flex-col relative shadow-2xl sm:border-x overflow-x-hidden"
+        style={{ backgroundColor: activeTheme.bg, borderColor: activeTheme.border }}
+      >
+        {/* Top Navbar */}
+        <Navbar
+          currentUser={activeUser}
+          onSwitchUser={handleSwitchUser}
+          onLogout={handleLogout}
+          soundEnabled={soundEnabled}
+          onToggleSound={handleToggleSound}
+          alertCount={activeAlertsCount}
+          onOpenAlerts={() => setShowAlertsModal(true)}
+          onTriggerBackup={() => navigateTo('backup')}
+          onToggleMobileMenu={() => setMobileMenuOpen(prev => !prev)}
+          activeTheme={activeTheme}
+          appLogo={branding.appLogo}
+          lang={lang}
+          onToggleLang={toggleLang}
+          canBroadcastSiren={canBroadcastSiren}
+          onOpenSiren={() => {
+            void unlockAudio();
+            setShowSirenModal(true);
+          }}
+          hasActiveSiren={Boolean(activeSiren)}
+          aiEnabled={aiEnabled}
+          onToggleAi={() => setAiEnabled(prev => !prev)}
+        />
 
-      {/* Main Body */}
-      <div className="flex flex-1 overflow-hidden relative">
-        {/* Mobile Sidebar Overlay */}
-        {mobileMenuOpen && (
-          <div
-            onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 bg-black/60 z-40 lg:hidden backdrop-blur-xs"
-          ></div>
-        )}
+        {/* Main Body */}
+        <div className="flex flex-1 overflow-x-hidden relative">
+          {/* Mobile Drawer Overlay & Slide-over Sidebar (always mobile drawer inside frame) */}
+          <div className={`fixed inset-0 z-50 flex justify-center ${mobileMenuOpen ? '' : 'pointer-events-none'}`}>
+            <div className="w-full max-w-[430px] h-full relative overflow-hidden">
+              {mobileMenuOpen && (
+                <div
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="absolute inset-0 bg-black/60 backdrop-blur-xs pointer-events-auto"
+                />
+              )}
+              <div
+                className={`absolute inset-y-0 ${lang === 'ar' ? 'right-0' : 'left-0'} z-10 h-full shadow-2xl pointer-events-auto transform ${
+                  mobileMenuOpen
+                    ? 'translate-x-0'
+                    : lang === 'ar'
+                    ? 'translate-x-full'
+                    : '-translate-x-full'
+                } transition-transform duration-300 ease-in-out`}
+              >
+                <Sidebar
+                  departments={visibleDepartments}
+                  activeView={activeView}
+                  onSelectView={(v) => navigateTo(v)}
+                  activeDepartmentId={activeDepartmentId}
+                  onSelectDepartment={(id) => navigateTo('department', id)}
+                  activeTheme={activeTheme}
+                  userPermissions={userPermissions}
+                  canViewDesign={canViewDesign}
+                  canViewSettings={canViewSettings}
+                  canTrainAi={canTrainAi}
+                  isFounder={activeUser.role === 'founder'}
+                  userAvatar={activeUser.avatar}
+                  userName={activeUser.name}
+                  lang={lang}
+                  onCloseMobile={() => setMobileMenuOpen(false)}
+                />
+              </div>
+            </div>
+          </div>
 
-        {/* Sidebar */}
-        <div className={`fixed lg:static inset-y-0 ${lang === 'ar' ? 'right-0' : 'left-0'} z-50 lg:z-auto h-full lg:h-auto shadow-2xl lg:shadow-none transform ${
-          mobileMenuOpen
-            ? 'translate-x-0'
-            : lang === 'ar'
-            ? 'translate-x-full lg:translate-x-0'
-            : '-translate-x-full lg:translate-x-0'
-        } transition-transform duration-300 ease-in-out`}>
-          <Sidebar
-            departments={visibleDepartments}
-            activeView={activeView}
-            onSelectView={(v) => navigateTo(v)}
-            activeDepartmentId={activeDepartmentId}
-            onSelectDepartment={(id) => navigateTo('department', id)}
-            activeTheme={activeTheme}
-            userPermissions={userPermissions}
-            canViewDesign={canViewDesign}
-            lang={lang}
-            onCloseMobile={() => setMobileMenuOpen(false)}
-          />
-        </div>
-
-        {/* Content Area */}
-        <main
-          className="flex-1 overflow-y-auto pb-16 transition-colors duration-300"
-          style={{ backgroundColor: activeTheme.bg }}
-        >
+          {/* Content Area */}
+          <main
+            className="flex-1 min-w-0 overflow-y-auto pb-16 transition-colors duration-300"
+            style={{ backgroundColor: activeTheme.bg }}
+          >
+          {activeUser.role === 'guest' && activeUser.pendingApproval && (
+            <div
+              role="status"
+              className="mx-3 mt-3 p-3 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-100 text-xs flex flex-col gap-2 shadow-lg"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <Clock className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                <div className="min-w-0 leading-relaxed">
+                  <div className="font-bold text-amber-200 mb-0.5">
+                    {lang === 'en' ? 'Read-Only Guest — Pending Approval' : 'صلاحية ضيف (قراءة فقط) — بانتظار موافقة المسؤول'}
+                  </div>
+                  <div className="text-[11px] opacity-95">
+                    {lang === 'en'
+                      ? 'Your Google account is active with read-only guest access until an administrator approves your account and assigns a role and departments.'
+                      : 'تم تسجيل دخولك بحساب Google بصلاحية ضيف (قراءة فقط) لحين موافقة مسؤول المحطة على حسابك وتعيين الدور والأقسام المسموحة لك.'}
+                  </div>
+                </div>
+              </div>
+              {fbUser && (
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => void handlePullFromCloud()}
+                  className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-100 font-bold text-[11px] transition disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                  <span>{lang === 'en' ? 'Check Approval Status' : 'تحديث حالة الصلاحية'}</span>
+                </button>
+              )}
+            </div>
+          )}
+          {syncError && (
+            <div
+              role="alert"
+              className="mx-3 mt-3 sm:mx-5 p-3 rounded-xl border border-rose-500/50 bg-rose-950/70 text-rose-100 text-xs flex items-start justify-between gap-3 shadow-lg"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+                <div className="min-w-0 break-words">
+                  <div className="font-bold text-rose-200 mb-0.5">
+                    {lang === 'en' ? 'Firestore Sync Error' : 'خطأ في المزامنة مع قاعدة البيانات (Firestore)'}
+                  </div>
+                  <div className="opacity-95">{syncError}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncError(null)}
+                className="p-1 rounded-lg hover:bg-rose-900/50 text-rose-200 shrink-0"
+                aria-label={lang === 'en' ? 'Dismiss error' : 'إغلاق الخطأ'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {activeView === 'dashboard' && (
             <ExecutiveDashboard
               currentUser={activeUser}
               departments={visibleDepartments}
-              readings={visibleReadings}
-              customTables={visibleCustomTables}
+              readings={displayReadings}
+              customTables={displayCustomTables}
               alerts={visibleAlerts}
               onSelectDepartment={(id) => navigateTo('department', id)}
               onNavigate={(v) => navigateTo(v)}
@@ -2671,6 +3232,7 @@ export default function App() {
               canViewUsers={can('users.view') || can('roles.view') || can('logs.view') || can('departments.manage')}
               canViewBackup={can('system.backup')}
               canViewSettings={canViewSettings}
+              canTrainAi={canTrainAi}
               openWorkOrdersCount={visibleWorkOrders.filter((o) => o.status !== 'resolved').length}
               overdueMaintenanceCount={maintenanceTasks.filter((t) => {
                 if (!t.nextDueAt) return false;
@@ -2688,11 +3250,11 @@ export default function App() {
             canAccessAllDepts || allowedDeptIds.has(activeDepartmentId) ? (
               <DepartmentView
                 department={activeDept}
-                users={users}
-                readings={visibleReadings}
+                users={visibleUsersForStaff}
+                readings={displayReadings}
                 onAddReading={handleAddReading}
                 soundEnabled={soundEnabled}
-                customTables={visibleCustomTables}
+                customTables={displayCustomTables}
                 onUpdateCustomTable={(tbl) => {
                   const stamped: CustomTable = {
                     ...tbl,
@@ -2726,8 +3288,11 @@ export default function App() {
                 handovers={handovers}
                 onCreateHandover={handleCreateHandover}
                 onAcceptHandover={handleAcceptHandover}
+                onCreateWorkOrder={handleCreateWorkOrder}
+                onPushAlert={handlePushPlantAlert}
                 currentUserName={activeUser.name}
                 aiEnabled={aiEnabled}
+                aiBrain={aiBrain}
                 lang={lang}
               />
             ) : (
@@ -2770,6 +3335,7 @@ export default function App() {
                 activeUser.role === 'founder' ||
                 activeUser.role === 'manager'
               }
+              canCreate={can('data.create')}
               activeTheme={activeTheme}
               lang={lang}
             />
@@ -2778,7 +3344,7 @@ export default function App() {
           {activeView === 'energy-cost' && (
             <EnergyCostView
               departments={visibleDepartments}
-              readings={visibleReadings}
+              readings={displayReadings}
               config={energyConfig}
               onUpdateConfig={handleUpdateEnergyConfig}
               canEdit={
@@ -2812,7 +3378,72 @@ export default function App() {
           )}
 
           {activeView === 'ai-assistant' && (
-            <AiAssistant departments={visibleDepartments} readings={visibleReadings} lang={lang} />
+            <AiAssistant
+              departments={visibleDepartments}
+              readings={displayReadings}
+              plantContextPayload={livePlantContextPayload}
+              lang={lang}
+            />
+          )}
+
+          {activeView === 'ai-training' && (
+            canTrainAi ? (
+              <AiTrainingCenterView
+                departments={visibleDepartments}
+                readings={displayReadings}
+                customTables={displayCustomTables}
+                alerts={visibleAlerts}
+                workOrders={displayWorkOrders}
+                handovers={displayHandovers}
+                maintenanceTasks={maintenanceTasks}
+                thresholds={thresholds}
+                energyConfig={energyConfig}
+                aiBrain={aiBrain}
+                onUpdateAiBrain={(updater) => {
+                  if (!canTrainAi || activeUser.role === 'guest') return;
+                  setAiBrain((prev) => updater(prev));
+                }}
+                onDispatchReportAlert={(summaryMsg, level) => {
+                  if (!canTrainAi || activeUser.role === 'guest') return;
+                  handlePushPlantAlert({
+                    departmentId: 'all',
+                    level,
+                    message: summaryMsg,
+                    resolved: false,
+                  });
+                  logAudit('إرسال تقرير حالة المحطة', 'reports', summaryMsg.slice(0, 120));
+                }}
+                currentUserName={activeUser.name}
+                activeTheme={activeTheme}
+                lang={lang}
+              />
+            ) : (
+              <div
+                className="mx-3 my-8 p-8 rounded-2xl border border-dashed text-center space-y-3"
+                style={{ backgroundColor: activeTheme.card, borderColor: activeTheme.border }}
+              >
+                <Lock className="w-10 h-10 mx-auto opacity-40" style={{ color: activeTheme.accent }} />
+                <div className="font-bold text-sm" style={{ color: activeTheme.text }}>
+                  {lang === 'en'
+                    ? 'No permission to access AI Assistant Training'
+                    : 'ليس لديك صلاحية للوصول إلى تدريب المساعد الذكي'}
+                </div>
+                <p className="text-xs" style={{ color: activeTheme.muted }}>
+                  {lang === 'en'
+                    ? 'Ask the plant administrator to enable the AI Training permission for your role.'
+                    : 'اطلب من مدير أو مؤسس المحطة تفعيل بند «تدريب المساعد الذكي وتقرير المحطة» لدورك من إدارة المستخدمين.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('dashboard')}
+                  data-keep-white="true"
+                  className="px-4 py-2 rounded-xl text-xs font-bold"
+                  style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+                >
+                  {lang === 'en' ? 'Back to Dashboard' : 'العودة للرئيسية'}
+                </button>
+              </div>
+            )
           )}
 
           {(activeView === 'reports' || (activeView === 'department' && activeDepartmentId === 'design')) && (
@@ -2820,8 +3451,8 @@ export default function App() {
               <ReportsView
                 departments={visibleDepartments}
                 allDepartments={departments}
-                readings={visibleReadings}
-                archivedTables={visibleArchivedTables}
+                readings={displayReadings}
+                archivedTables={displayArchivedTables}
                 onDeleteArchivedTable={(id) => {
                   const target = archivedTablesRef.current.find((a) => a.id === id);
                   const next = archivedTablesRef.current.filter((a) => a.id !== id);
@@ -2830,7 +3461,7 @@ export default function App() {
                   const activeFb = auth.currentUser || fbUser;
                   if (activeFb && isUserAuthorizedForSync(activeFb)) {
                     removeArchivedTable(id).catch((err) => {
-                      setSyncError(err instanceof Error ? err.message : 'Cloud archive delete failed');
+                      reportFirestoreError(err, lang === 'en' ? 'Archive delete failed' : 'فشل حذف الأرشيف من Firestore');
                     });
                   }
                   if (target) {
@@ -2882,7 +3513,7 @@ export default function App() {
                   const activeFb = auth.currentUser || fbUser;
                   if (activeFb && isUserAuthorizedForSync(activeFb)) {
                     removeCustomTable(id).catch((err) => {
-                      setSyncError(err instanceof Error ? err.message : 'Cloud table delete failed');
+                      reportFirestoreError(err, lang === 'en' ? 'Table delete failed' : 'فشل حذف الجدول من Firestore');
                     });
                   }
                   if (target) {
@@ -2904,6 +3535,19 @@ export default function App() {
             ) : (
               renderAccessDenied('data.view')
             )
+          )}
+
+          {activeView === 'profile' && (
+            <ProfileView
+              currentUser={activeUser}
+              departments={departments}
+              roles={roles}
+              isCloudConnected={Boolean(fbUser && isUserAuthorizedForSync(fbUser))}
+              isCloudAdmin={fbAdmin}
+              onUpdateProfile={handleUpdateOwnProfile}
+              activeTheme={activeTheme}
+              lang={lang}
+            />
           )}
 
           {(activeView === 'settings' || activeView === 'users' || activeView === 'backup') && (
@@ -2967,21 +3611,44 @@ export default function App() {
                     lang={lang}
                   />
                 }
-                users={users}
+                users={visibleUsersForStaff}
                 departments={departments}
-                roles={roles}
-                auditLogs={auditLogs}
+                roles={visibleRolesForStaff}
+                auditLogs={visibleAuditLogsForStaff}
                 currentUser={activeUser}
                 onAddUser={handleAddUser}
                 onUpdateUser={handleUpdateUser}
-                onToggleUserStatus={handleToggleUserStatus}
-                onDeleteUser={handleDeleteUser}
-                onAssignRole={handleAssignRole}
-                onResetPassword={handleResetPassword}
+                onToggleUserStatus={(userId) => {
+                  const target = usersRef.current.find((u) => u.id === userId);
+                  if (target?.role === 'founder' && !canViewFounder) return;
+                  handleToggleUserStatus(userId);
+                }}
+                onDeleteUser={(userId) => {
+                  const target = usersRef.current.find((u) => u.id === userId);
+                  if (target?.role === 'founder' && !canViewFounder) return;
+                  handleDeleteUser(userId);
+                }}
+                onAssignRole={(userId, roleId) => {
+                  const target = usersRef.current.find((u) => u.id === userId);
+                  if (target?.role === 'founder' && !canViewFounder) return;
+                  if (roleId === 'founder' && !isFounderActor) return;
+                  handleAssignRole(userId, roleId);
+                }}
+                onResetPassword={(userId, newPwd) => {
+                  const target = usersRef.current.find((u) => u.id === userId);
+                  if (target?.role === 'founder' && !canViewFounder) {
+                    return Promise.resolve({
+                      ok: false,
+                      error: lang === 'en' ? 'Not permitted.' : 'ليس لديك صلاحية لهذا الإجراء.',
+                    });
+                  }
+                  return handleResetPassword(userId, newPwd);
+                }}
                 onSaveRole={handleSaveRole}
                 onDeleteRole={handleDeleteRole}
                 onSwitchUser={(u) => {
                   if (u.status === 'disabled') return;
+                  if (u.role === 'founder' && !canViewFounder) return;
                   setCurrentUser(u);
                   syncActiveDeptForUser(u);
                   logAudit('تبديل حساب', 'users', `تم التبديل إلى حساب "${u.name}"`);
@@ -2989,6 +3656,7 @@ export default function App() {
                 missingDefaultUsersCount={
                   INITIAL_USERS.filter(
                     (d) =>
+                      (canViewFounder || d.role !== 'founder') &&
                       !users.some(
                         (u) =>
                           u.id === d.id ||
@@ -3055,9 +3723,9 @@ export default function App() {
 
       {/* Alerts Modal */}
       {showAlertsModal && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-3">
           <div
-            className="border rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4"
+            className="border rounded-2xl max-w-[400px] w-full p-4 shadow-2xl space-y-3"
             style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}44` }}
           >
             <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: activeTheme.border }}>
@@ -3103,6 +3771,11 @@ export default function App() {
                       <button
                         onClick={() => {
                           setAlerts(prev => prev.map(a => a.id === alt.id ? { ...a, resolved: true } : a));
+                          if (fbUser && isUserAuthorizedForSync(fbUser)) {
+                            void pushAlertResolved(alt.id, true).catch((err) => {
+                              reportFirestoreError(err, lang === 'en' ? 'Alert resolve failed' : 'فشل تحديث حالة التنبيه في Firestore');
+                            });
+                          }
                         }}
                         className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-[10px] rounded-lg border border-slate-700 shrink-0 transition"
                       >
@@ -3190,12 +3863,12 @@ export default function App() {
       {/* Daily WhatsApp Summary Modal */}
       {showWhatsAppModal && (
         <WhatsAppSummaryModal
-          readings={visibleReadings}
+          readings={displayReadings}
           alerts={visibleAlerts}
-          workOrders={visibleWorkOrders}
+          workOrders={displayWorkOrders}
           maintenanceTasks={maintenanceTasks}
           inventory={inventoryItems}
-          handovers={handovers}
+          handovers={displayHandovers}
           onClose={() => setShowWhatsAppModal(false)}
           activeTheme={activeTheme}
           lang={lang}
@@ -3205,7 +3878,7 @@ export default function App() {
       {/* Global Full-Screen Emergency Siren Overlay for ALL users */}
       {activeSiren && dismissedSirenId !== activeSiren.id && (
         <SirenOverlay
-          siren={activeSiren}
+          siren={canViewFounder ? activeSiren : { ...activeSiren, senderName: maskFounderText(activeSiren.senderName) }}
           lang={lang}
           soundEnabled={soundEnabled}
           canStopForAll={canBroadcastSiren}
@@ -3217,17 +3890,19 @@ export default function App() {
       {/* Global Floating AI Assistant Widget (accessible in every nook & cranny of the app) */}
       <FloatingAiWidget
         departments={visibleDepartments}
-        readings={visibleReadings}
+        readings={displayReadings}
         activeTheme={activeTheme}
         aiEnabled={aiEnabled}
+        plantContextPayload={livePlantContextPayload}
+        onOpenAiTraining={canTrainAi ? () => navigateTo('ai-training') : undefined}
         lang={lang}
       />
 
       {/* Searchable Staff Switcher & Quick Directory Modal */}
       {showUserSwitcherModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3">
           <div
-            className="border rounded-2xl max-w-2xl w-full p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[88vh] flex flex-col"
+            className="border rounded-2xl max-w-[400px] w-full p-3.5 shadow-2xl space-y-3 max-h-[85vh] flex flex-col"
             style={{ backgroundColor: activeTheme.card, borderColor: `${activeTheme.accent}55` }}
           >
             <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: activeTheme.border }}>
@@ -3236,13 +3911,13 @@ export default function App() {
                 <div>
                   <h3 className="text-sm sm:text-base font-bold" style={{ color: activeTheme.text }}>
                     {lang === 'en'
-                      ? `Switch Account / Plant Staff Directory (${users.filter((u) => (u.status || 'active') === 'active').length})`
-                      : `دليل الطاقم وتبديل الحساب السريع (${users.filter((u) => (u.status || 'active') === 'active').length} مستخدم نشط)`}
+                      ? `Switch Account / Plant Staff Directory (${visibleUsersForStaff.filter((u) => (u.status || 'active') === 'active').length})`
+                      : `دليل الطاقم وتبديل الحساب السريع (${visibleUsersForStaff.filter((u) => (u.status || 'active') === 'active').length} مستخدم نشط)`}
                   </h3>
                   <p className="text-[11px]" style={{ color: activeTheme.muted }}>
                     {lang === 'en'
-                      ? 'Search by name, department, or role (e.g. KABO) to switch immediately.'
-                      : 'ابحث بالاسم أو القسم أو الدور (مثل: KABO) للتبديل المباشر.'}
+                      ? 'Search by name, department, or role to switch immediately.'
+                      : 'ابحث بالاسم أو القسم أو الدور للتبديل المباشر.'}
                   </p>
                 </div>
               </div>
@@ -3266,14 +3941,14 @@ export default function App() {
                 autoFocus
                 value={userSwitchSearch}
                 onChange={(e) => setUserSwitchSearch(e.target.value)}
-                placeholder={lang === 'en' ? 'Search staff name or department...' : 'ابحث باسم المستخدم أو القسم (مثل: KABO)...'}
+                placeholder={lang === 'en' ? 'Search staff name or department...' : 'ابحث باسم المستخدم أو القسم...'}
                 className={`w-full py-2 rounded-xl border text-xs focus:outline-none ${lang === 'ar' ? 'pr-9 pl-3' : 'pl-9 pr-3'}`}
                 style={{ backgroundColor: activeTheme.cardAlt, borderColor: activeTheme.border, color: activeTheme.text }}
               />
             </div>
 
             <div className="overflow-y-auto space-y-1.5 flex-1 pr-1">
-              {users
+              {visibleUsersForStaff
                 .filter((u) => (u.status || 'active') === 'active')
                 .filter((u) => {
                   const q = userSwitchSearch.trim().toLowerCase();
@@ -3292,6 +3967,7 @@ export default function App() {
                       key={u.id}
                       type="button"
                       onClick={() => {
+                        if (u.role === 'founder' && !canViewFounder) return;
                         setCurrentUser(u);
                         syncActiveDeptForUser(u);
                         setShowUserSwitcherModal(false);
@@ -3305,10 +3981,19 @@ export default function App() {
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
-                          className="btn-accent w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0"
+                          className="btn-accent w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden"
                           style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
                         >
-                          {u.name.charAt(0)}
+                          {u.avatar ? (
+                            <img
+                              src={u.avatar}
+                              alt={u.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            u.name.charAt(0)
+                          )}
                         </div>
                         <div className="min-w-0">
                           <div className="font-bold text-xs truncate" style={{ color: activeTheme.text }}>
@@ -3353,6 +4038,7 @@ export default function App() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

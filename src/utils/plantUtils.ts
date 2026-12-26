@@ -666,21 +666,23 @@ export function isRowParamTableShape(
 // Export a single custom table to Excel
 export function exportCustomTableToExcel(
   title: string,
-  columns: { id: string; name: string; recordedBy?: string; recordedAt?: string }[],
+  columns: { id: string; name: string; recordedBy?: string; recordedAt?: string; recordedUnit?: string }[],
   rows: Record<string, any>[],
   filename?: string
 ) {
-  const hasMarginMeta = rows.some((r) => r && (r._recordedAt || r._recordedBy));
+  const hasMarginMeta = rows.some((r) => r && (r._recordedAt || r._recordedBy || r._recordedUnit));
   const data = rows.map((row) => {
     const obj: Record<string, any> = {};
     if (hasMarginMeta) {
+      obj['الوحدة'] = row._recordedUnit || '';
       obj['الوقت'] = row._recordedAt || '';
       obj['اسم العضو'] = row._recordedBy || '';
     }
     columns.forEach((col) => {
+      const metaParts = [col.recordedUnit, col.recordedBy].filter(Boolean);
       const header =
-        col.recordedBy && col.id !== 'param' && col.id !== 'unit'
-          ? `${col.name} (${col.recordedBy})`
+        metaParts.length > 0 && col.id !== 'param' && col.id !== 'unit'
+          ? `${col.name} (${metaParts.join(' - ')})`
           : col.name;
       obj[header] = row[col.id] ?? '';
     });
@@ -693,16 +695,123 @@ export function exportCustomTableToExcel(
   XLSX.writeFile(workbook, `${safeName}.xlsx`);
 }
 
-// Safe arithmetic formula evaluator (supports +, -, *, /, parentheses, numbers, and column IDs)
-export function evaluateTableFormula(formula: string, row: Record<string, any>): number | null {
-  if (!formula || !formula.trim()) return null;
-  const trimmed = formula.trim();
+export function excelColIndexToLetters(idx: number): string {
+  let n = idx + 1;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters;
+}
 
-  // Replace column identifiers with numeric values from the row
-  const replaced = trimmed.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (token) => {
-    const raw = row[token];
-    const num = typeof raw === 'number' ? raw : parseFloat(String(raw ?? ''));
-    return Number.isFinite(num) ? String(num) : '0';
+function excelLettersToColIndex(letters: string): number {
+  const upper = letters.toUpperCase();
+  let idx = 0;
+  for (let i = 0; i < upper.length; i++) {
+    idx = idx * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return idx - 1;
+}
+
+// Safe arithmetic & Excel-like formula evaluator (supports =, +, -, *, /, (), SUM/AVG/MIN/MAX/ABS/ROUND, ranges A:D, column letters & IDs)
+export function evaluateTableFormula(
+  formula: string,
+  row: Record<string, any>,
+  columns?: { id: string; type?: 'number' | 'text'; formula?: string }[]
+): number | null {
+  if (!formula || !formula.trim()) return null;
+  let expr = formula.trim().replace(/^=+/, '').trim();
+  if (!expr) return null;
+
+  const resolveNum = (raw: any): number => {
+    const num = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(/,/g, '').trim());
+    return Number.isFinite(num) ? num : 0;
+  };
+
+  const resolveTokenNum = (token: string): number | null => {
+    if (Object.prototype.hasOwnProperty.call(row, token)) {
+      return resolveNum(row[token]);
+    }
+    if (columns && columns.length > 0) {
+      const exactCol = columns.find((c) => c.id === token);
+      if (exactCol) return resolveNum(row[exactCol.id]);
+      const match = token.match(/^([A-Za-z]{1,2})\d*$/);
+      if (match) {
+        const colIdx = excelLettersToColIndex(match[1]);
+        if (colIdx >= 0 && colIdx < columns.length) {
+          return resolveNum(row[columns[colIdx].id]);
+        }
+      }
+    }
+    return null;
+  };
+
+  const expandRangeIfNeeded = (argText: string): string[] => {
+    const rangeMatch = argText.trim().match(/^([A-Za-z]{1,2})\d*\s*:\s*([A-Za-z]{1,2})\d*$/);
+    if (rangeMatch && columns && columns.length > 0) {
+      const a = excelLettersToColIndex(rangeMatch[1]);
+      const b = excelLettersToColIndex(rangeMatch[2]);
+      const start = Math.max(0, Math.min(a, b));
+      const end = Math.min(columns.length - 1, Math.max(a, b));
+      const ids: string[] = [];
+      for (let idx = start; idx <= end; idx++) {
+        ids.push(columns[idx].id);
+      }
+      return ids;
+    }
+    return [argText.trim()];
+  };
+
+  const evalInner = (innerExpr: string): number => {
+    const v = evaluateTableFormula(innerExpr, row, columns);
+    return v !== null && Number.isFinite(v) ? v : 0;
+  };
+
+  // Resolve innermost Excel function calls (handles nested functions iteratively)
+  const fnRegex = /\b(SUM|AVG|AVERAGE|MIN|MAX|ABS|ROUND)\s*\(([^()]*)\)/gi;
+  let guard = 0;
+  while (fnRegex.test(expr) && guard < 12) {
+    guard++;
+    expr = expr.replace(fnRegex, (_full, fnRaw: string, argsRaw: string) => {
+      const fn = fnRaw.toUpperCase();
+      const rawArgs = argsRaw
+        .split(/[,;]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const expandedArgs = rawArgs.flatMap((a) => expandRangeIfNeeded(a));
+      const vals = expandedArgs.map((a) => evalInner(a));
+
+      if (fn === 'SUM') {
+        return String(vals.reduce((acc, v) => acc + v, 0));
+      }
+      if (fn === 'AVG' || fn === 'AVERAGE') {
+        return vals.length > 0 ? String(vals.reduce((acc, v) => acc + v, 0) / vals.length) : '0';
+      }
+      if (fn === 'MIN') {
+        return vals.length > 0 ? String(Math.min(...vals)) : '0';
+      }
+      if (fn === 'MAX') {
+        return vals.length > 0 ? String(Math.max(...vals)) : '0';
+      }
+      if (fn === 'ABS') {
+        return vals.length > 0 ? String(Math.abs(vals[0])) : '0';
+      }
+      if (fn === 'ROUND') {
+        const num = vals[0] ?? 0;
+        const digits = Math.max(0, Math.min(6, Math.round(vals[1] ?? 2)));
+        const factor = Math.pow(10, digits);
+        return String(Math.round(num * factor) / factor);
+      }
+      return '0';
+    });
+  }
+
+  // Replace column IDs or Excel column letters (e.g., col_2, B, C2) with numeric values from the row
+  const replaced = expr.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (token) => {
+    const resolved = resolveTokenNum(token);
+    return resolved !== null ? String(resolved) : '0';
   });
 
   // Tokenize strictly (digits, dot, operators, parens, whitespace)
@@ -728,7 +837,6 @@ export function evaluateTableFormula(formula: string, row: Record<string, any>):
       tokens.push(numStr);
       continue;
     }
-    // Unsupported character
     return null;
   }
 
@@ -794,7 +902,7 @@ export function applyFormulasToRow(
   const next = { ...row };
   columns.forEach((col) => {
     if (col.formula && col.formula.trim()) {
-      const evaluated = evaluateTableFormula(col.formula, next);
+      const evaluated = evaluateTableFormula(col.formula, next, columns);
       if (evaluated !== null) {
         next[col.id] = evaluated;
       }

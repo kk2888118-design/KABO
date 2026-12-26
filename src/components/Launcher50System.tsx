@@ -89,19 +89,19 @@ export const LAUNCHER_50_PRESETS: LauncherPreset[] = Array.from({ length: 50 }, 
 const getLayoutClass = (layout: LauncherPreset['layout']): string => {
   switch (layout) {
     case 'grid-2':
-      return 'grid grid-cols-1 sm:grid-cols-2 gap-3.5';
+      return 'grid grid-cols-2 gap-2';
     case 'grid-3':
-      return 'grid grid-cols-2 md:grid-cols-3 gap-3.5';
+      return 'grid grid-cols-2 gap-2';
     case 'grid-4':
-      return 'grid grid-cols-2 md:grid-cols-4 gap-3';
+      return 'grid grid-cols-2 gap-2';
     case 'grid-5':
-      return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5';
+      return 'grid grid-cols-3 gap-1.5';
     case 'list':
-      return 'flex flex-col gap-2.5';
+      return 'flex flex-col gap-2';
     case 'compact-list':
       return 'flex flex-col gap-1.5';
     case 'masonry':
-      return 'columns-1 sm:columns-2 md:columns-3 gap-3.5 space-y-3.5';
+      return 'columns-2 gap-2 space-y-2';
   }
 };
 
@@ -188,19 +188,19 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-full p-3 sm:p-5 transition-colors duration-300 space-y-4 rounded-2xl"
+      className="min-h-full p-2.5 transition-colors duration-300 space-y-3"
       style={{
         backgroundColor: canvasBg,
         color: textCol,
       }}
     >
       {/* Optional KPIs / Alerts slot above launcher */}
-      {headerSlot && <div className="max-w-7xl mx-auto">{headerSlot}</div>}
+      {headerSlot && <div className="w-full mx-auto">{headerSlot}</div>}
 
       {/* Modules Grid / List */}
       {visibleModules.length === 0 ? (
         <div
-          className="max-w-7xl mx-auto p-10 rounded-2xl border border-dashed text-center text-xs opacity-75"
+          className="w-full mx-auto p-6 rounded-xl border border-dashed text-center text-xs opacity-75"
           style={{ borderColor: accentCol, color: mutedCol }}
         >
           {isEn
@@ -209,7 +209,7 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
         </div>
       ) : activeEncyclopediaLayout ? (
         <div
-          className="max-w-7xl mx-auto p-4 sm:p-5 rounded-2xl border shadow-xl transition-colors duration-300"
+          className="w-full mx-auto p-2.5 rounded-xl border shadow-lg transition-colors duration-300"
           style={{
             backgroundColor: stageSurface,
             borderColor: borderCol,
@@ -236,7 +236,7 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
           />
         </div>
       ) : (
-        <div className={`max-w-7xl mx-auto ${getLayoutClass(activePreset.layout)}`}>
+        <div className={`w-full mx-auto ${getLayoutClass(activePreset.layout)}`}>
           {visibleModules.map((mod) => {
             const isOutline = activePreset.cardStyle === 'outline';
             const statusColor =
@@ -250,10 +250,10 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
                 key={mod.id}
                 type="button"
                 onClick={mod.onClick}
-                className={`w-full ${isRtl ? 'text-right' : 'text-left'} p-3.5 sm:p-4 transition transform hover:scale-[1.015] break-inside-avoid ${getCardClass(
+                className={`w-full ${isRtl ? 'text-right' : 'text-left'} p-2.5 transition transform hover:scale-[1.01] break-inside-avoid ${getCardClass(
                   activePreset.cardStyle
                 )} ${
-                  isListMode ? 'flex items-center gap-3.5' : 'flex flex-col items-start gap-2.5'
+                  isListMode ? 'flex items-center gap-2.5' : 'flex flex-col items-start gap-2'
                 }`}
                 style={{
                   backgroundColor: isOutline
@@ -267,8 +267,8 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
                   borderColor: isOutline ? accentCol : borderCol,
                 }}
               >
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <div className={`flex items-center gap-3 min-w-0 ${isListMode ? 'flex-1' : ''}`}>
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  <div className={`flex items-center gap-2 min-w-0 ${isListMode ? 'flex-1' : ''}`}>
                     {(() => {
                       const isImageIcon =
                         typeof mod.icon === 'string' &&
@@ -277,8 +277,8 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
                         <div
                           className="flex items-center justify-center rounded-xl shrink-0 overflow-hidden"
                           style={{
-                            width: isImageIcon ? (isListMode ? 52 : 62) : isListMode ? 40 : 46,
-                            height: isImageIcon ? (isListMode ? 52 : 62) : isListMode ? 40 : 46,
+                            width: isImageIcon ? (isListMode ? 42 : 46) : isListMode ? 34 : 38,
+                            height: isImageIcon ? (isListMode ? 42 : 46) : isListMode ? 34 : 38,
                             backgroundColor: isImageIcon ? 'transparent' : `${accentCol}22`,
                             color: accentCol,
                           }}
@@ -287,7 +287,7 @@ export const Launcher50System: React.FC<Launcher50SystemProps> = ({
                             isImageIcon ? (
                               <img src={mod.icon} alt={mod.title} className="w-full h-full rounded-xl object-cover" />
                             ) : (
-                              <span className="text-xl">{mod.icon}</span>
+                              <span className="text-base">{mod.icon}</span>
                             )
                           ) : (
                             mod.icon

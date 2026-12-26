@@ -88,6 +88,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         label: 'إضافة وتغيير صور الوحدات والأقسام',
         description: 'رفع أو تغيير أو حذف صورة مخصصة بجانب اسم الوحدة أو القسم (صلاحية المؤسس افتراضياً).',
       },
+      {
+        key: 'founder.view',
+        label: 'رؤية حساب المؤسس ومعلوماته (يمنحها المؤسس فقط)',
+        description: 'لا يستطيع أي مستخدم رؤية حساب المؤسس أو بياناته أو نشاطاته ما لم يمنحه المؤسس هذه الصلاحية بنفسه.',
+      },
     ],
   },
   {
@@ -154,6 +159,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         key: 'logs.view',
         label: 'عرض سجل النشاطات (Audit Log)',
         description: 'معرفة من عدّل أو حذّف ومتى.',
+      },
+      {
+        key: 'ai.training',
+        label: 'تدريب المساعد الذكي وتقرير المحطة',
+        description: 'الدخول إلى مركز تدريب المساعد الصناعي، إضافة الدروس وربط الأقسام وشاشات التحكم، وإرسال تقارير حالة المحطة (صلاحية المؤسس افتراضياً).',
       },
     ],
   },
@@ -293,6 +303,14 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     isSystem: true,
     color: '#64748b',
   },
+  {
+    id: 'guest',
+    name: 'ضيف',
+    description: 'صلاحية قراءة فقط للاطلاع على البيانات والتقارير والأقسام المخصصة له دون أي إضافة أو تعديل أو حذف.',
+    permissions: ['data.view'],
+    isSystem: true,
+    color: '#94a3b8',
+  },
 ];
 
 export function getRoleDefinition(roleId: string, roles: RoleDefinition[]): RoleDefinition | undefined {
@@ -303,7 +321,11 @@ export function getUserPermissions(user: User, roles: RoleDefinition[]): Set<Per
   if (user.status === 'disabled') {
     return new Set<PermissionKey>();
   }
-  const roleDef = getRoleDefinition(user.role, roles);
+  if (user.role === 'founder') {
+    return new Set<PermissionKey>(ALL_PERMISSIONS);
+  }
+  const roleDef =
+    getRoleDefinition(user.role, roles) || getRoleDefinition(user.role, DEFAULT_ROLES);
   if (!roleDef) {
     return new Set<PermissionKey>();
   }
